@@ -954,6 +954,12 @@ route. The list does not establish seat availability. Select a flight to
 review a new draft. Saving it keeps the original record and leaves travel
 unconfirmed. The original seat and notes stay with the original flight.
 
+Compare the saved and dated values side by side. When both records are
+scheduled and differences are limited to scheduled clocks, arrival date
+and planned aircraft, **Apply schedule update** previews the changes for
+one flight. Confirm to replace the displayed values together. If other
+conflicts or local anomalies are present, use the editor instead.
+
 Review differences first. The editor shows the dated source and lets the
 traveller correct one value at a time. For matching routes, select up to 250
 non-conflicting records to fill missing scheduled times, equipment and

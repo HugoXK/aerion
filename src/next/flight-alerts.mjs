@@ -36,6 +36,8 @@ export function watchScheduled({ scope, flights, active, request, host, say, but
     host.append(button(say('核对航班', 'Review flight'), () => { if (live()) edit(leg); }));
     if (alert.disruption === 'cancelled')
       host.append(link(say('查看替代航班', 'Check alternatives'), '#/verify'));
+    else if (alert.changes)
+      host.append(link(say('对照变更', 'Compare changes'), '#/verify'));
   }
   function schedule(ms) {
     clearTimeout(timer);

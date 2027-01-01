@@ -391,6 +391,14 @@ def review(record, airports, connection=None, *, interactive=False):
                          if record[key] == fact[key] else 'conflicts')
                 report[group].append(key)
         operation, status = fact['operation'], record.get('status')
+        # Show only reference values. The client displays the matching
+        # revision's saved values and cannot promote a change to travel proof.
+        changes = {key: fact[key] for key in report['conflicts']}
+        if changes:
+            report['differences'] = changes
+        if (changes and operation == 'scheduled' and status == 'scheduled' and
+                changes.keys() <= {'departureTime', 'arrivalTime', 'arrivalDate', 'aircraftPlanned'}):
+            report['scheduleUpdate'] = True
         # Operational notices require a unique same-route observation. They
         # say nothing about whether this particular traveller was on board.
         if operation == 'cancelled':

@@ -965,6 +965,11 @@ a.row-link { display: inline-block; border: 1px solid var(--line); border-radius
   overflow: auto;
   overscroll-behavior: contain;
 }
+.leg-editor .entry-days { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; }
+.leg-editor .entry-days button { flex: 1; }
+.flight-extras { min-width: 0; }
+.flight-extras summary { cursor: pointer; padding-block: 12px; color: var(--accent); }
+.leg-editor .flight-extras fieldset { margin-bottom: 12px; }
 .leg-editor::backdrop { background: #030d1cbd; }
 .leg-editor fieldset {
   min-width: 0;

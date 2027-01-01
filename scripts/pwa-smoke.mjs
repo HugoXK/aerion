@@ -130,6 +130,7 @@ try {
   const draftField = key => draftDialog.locator('[name=' + key + ']');
   await page.getByRole('button', {name:'新建离线草稿'}).click();
   assert.equal(await draftDialog.getByRole('button',{name:'保存航班',exact:true}).count(),0);
+  await draftDialog.locator('.flight-extras summary').click();
   for (const [key,value] of Object.entries({date:'2026-02-05',from:'SZX',to:'SIN',flightNumber:'SQ1',seat:'8C'}))
     await draftField(key).fill(value);
   await draftDialog.getByRole('button',{name:'存为本机草稿'}).click();
@@ -233,6 +234,7 @@ try {
   await shortcut.goto(staticBase + "/#/add");
   const editor = shortcut.locator("dialog.leg-editor");
   await editor.waitFor({timeout: 8000});
+  assert.equal(await editor.locator('[name=seat]').isVisible(), false);
   assert.equal(await editor.locator("[name=status]").inputValue(), "unknown");
   await shortcut.close();
   await staticContext.setOffline(true);

@@ -921,6 +921,12 @@ cannot be confirmed, reload and check the selected flight before retrying.
 
 ## Flight drafts
 
+A blank flight starts on the device’s local date. Pick Yesterday, Today or
+Tomorrow, or enter the departure date directly. Future dates default to
+Scheduled until you choose a status. Open **More details** to review or
+change airlines, times, aircraft, seat and notes. Resumed drafts, edits
+and capture results open with those fields visible.
+
 In Flights, open Add flight and save a partial entry with **Save device
 draft**. A single-user offline mirror offers **New offline draft** while
 its archive stays read-only. These drafts include private details in this

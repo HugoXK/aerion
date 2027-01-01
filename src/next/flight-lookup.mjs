@@ -61,7 +61,7 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
   const panel = document.createElement('div');
   panel.className = 'dated-flight';
   panel.setAttribute('aria-live', 'polite');
-  date.closest('label').after(panel);
+  (dialog.querySelector(".entry-days") || date.closest("label")).after(panel);
   const line = text => {
     const p = document.createElement('p');
     p.textContent = text;

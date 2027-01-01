@@ -193,6 +193,7 @@ async function nativeLedgerJourney(browser, url) {
     const row = page.locator('#view .row').filter({ hasText: 'CX123' });
     const edit = row.getByRole('button', { name: 'Edit' });
     await page.getByRole('button', { name: 'Add flight' }).click();
+    await dialog.locator('.flight-extras summary').click();
     for (const [name, value] of Object.entries({
       date: '2025-01-01', from: 'PVG', to: 'HKG', flightNumber: 'CX123', aircraftPlanned: 'A359',
       departureTime: '23:55', departureZone: 'Asia/Shanghai', arrivalDate: '2025-01-02',

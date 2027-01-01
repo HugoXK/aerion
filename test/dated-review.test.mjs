@@ -114,3 +114,14 @@ test('approved source zones complete a timed calendar leg without changing trave
   assert.equal(updated.status,leg.status);
   assert.equal(updated.experience,leg.experience);
 });
+
+test('a disruption precedes ordinary conflicts and cannot enter batch completion', async () => {
+  const second = { ...leg, id:'second', flightNumber:'AA2' };
+  const reports = [{ ...row, outcome:'conflict' }, { ...row, id:'second', disruption:'diverted' }];
+  const rows = await scan([leg, second], async () => ({ status:'ok', total:2, reports, next:null }), () => true, () => {});
+  assert.equal(rows[0].id, 'second');
+  assert.ok(rows[0].issue);
+  assert.equal(rows[0].fill, false);
+  assert.equal(JSON.parse(checklist(rows)).flights[0].disruption, 'diverted');
+  assert.throws(() => fillReviewed({ flights:[second] }, [rows[0]], airports), /Review required/);
+});

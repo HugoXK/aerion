@@ -919,6 +919,12 @@ Without a dated index the check still highlights possible duplicate numbers,
 future journeys marked flown, reversed times and overlapping journeys. Only
 unambiguous clocks with a dated arrival and time zones are used for overlaps.
 
+When a unique dated match reports a cancellation or diversion not reflected
+in the archive, Flights highlights it and puts it first in Check flights.
+These rows are excluded from batch completion. Filter Aircraft changes to
+compare planned and actual equipment from the same dated match. These
+notices depend on the installed index and do not send push notifications.
+
 Review differences first. The editor shows the dated source and lets the
 traveller correct one value at a time. For matching routes, select up to 250
 non-conflicting records to fill missing scheduled times, equipment and

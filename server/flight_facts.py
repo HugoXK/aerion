@@ -303,11 +303,20 @@ def review(record, airports, connection=None):
                 group = ('unsupported' if not fact.get(key) else 'matched'
                          if record[key] == fact[key] else 'conflicts')
                 report[group].append(key)
-        if fact['operation'] == 'cancelled' and record.get('status') in ('flown', 'diverted'):
+        operation, status = fact['operation'], record.get('status')
+        # Operational notices require a unique same-route observation. They
+        # say nothing about whether this particular traveller was on board.
+        if operation in ('cancelled', 'diverted') and operation != status:
+            report['disruption'] = operation
+        if ((operation == 'cancelled' and status in ('flown', 'diverted')) or
+                (operation in ('operated', 'diverted') and status == 'cancelled')):
             report['conflicts'].append('status')
+        if (fact.get('aircraftPlanned') and fact.get('aircraftActual') and
+                fact['aircraftPlanned'] != fact['aircraftActual']):
+            report['equipmentChange'] = {'planned': fact['aircraftPlanned'], 'actual': fact['aircraftActual']}
         report['outcome'] = 'conflict' if report['conflicts'] else 'route_matched'
         report['source'] = fact['source']
-        if not report['conflicts'] and fact['operation'] != 'cancelled' and record.get('status') != 'cancelled':
+        if not report['conflicts'] and 'disruption' not in report and operation != 'cancelled' and status != 'cancelled':
             report['suggestions'] = {key: fact[key] for key in (
                 'aircraftPlanned', 'aircraftActual', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate',
                 'departureZone', 'arrivalZone')

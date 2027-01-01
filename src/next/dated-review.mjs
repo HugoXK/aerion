@@ -12,7 +12,7 @@ export function fillReviewed(state, items, airports) {
     pending.delete(leg.id);
     const patch = report.suggestions;
     if (report.revision !== leg.revision || report.outcome !== 'route_matched' || !report.source ||
-        report.conflicts.length || report.flags.length || leg.status === 'cancelled' || !Object.keys(patch).length ||
+        report.disruption || report.conflicts.length || report.flags.length || leg.status === 'cancelled' || !Object.keys(patch).length ||
         Object.keys(patch).some(k => !permitted.includes(k) || leg[k] || typeof patch[k] !== 'string' || !patch[k]))
       throw Error('Review required');
     const updated = applyUserEdit(leg, { ...leg, ...patch }, airports);
@@ -84,18 +84,18 @@ export async function scan(flights, request, active, progress, snapshot) {
   return flights.map((leg, i) => {
     const report = reports[i] || { id: leg.id, outcome: 'unavailable' };
     const row = { ...report, leg, flags: [...(flags.get(leg.id) || [])] };
-    row.issue = row.flags.length > 0 || ['conflict','route_mismatch','ambiguous'].includes(row.outcome);
+    row.issue = !!row.disruption || row.flags.length > 0 || ['conflict','route_mismatch','ambiguous'].includes(row.outcome);
     row.fill = !row.issue && !!Object.keys(row.suggestions || {}).length;
     return row;
-  }).sort((a,b) => Number(b.issue) - Number(a.issue) || Number(b.fill) - Number(a.fill));
+  }).sort((a,b) => Number(!!b.disruption) - Number(!!a.disruption) || Number(b.issue) - Number(a.issue) || Number(b.fill) - Number(a.fill));
 }
 
 // A local checklist, deliberately not importable as proof or a signed report.
 export function checklist(rows) {
   return JSON.stringify({ kind: 'aerion-review-checklist', provesTravel: false,
-    flights: rows.map(({ leg, outcome, flags, conflicts, unsupported, source }) => ({
+    flights: rows.map(({ leg, outcome, flags, conflicts, unsupported, source, disruption }) => ({
       date: leg.date, flightNumber: leg.flightNumber, from: leg.from, to: leg.to,
-      outcome, flags, conflicts, unsupported, source,
+      outcome, flags, conflicts, unsupported, source, disruption,
     })) }, null, 2);
 }
 
@@ -104,6 +104,8 @@ export function mountDatedReview(host, options) {
   const section = el('section'), summary = el('p'), content = el('div');
   summary.setAttribute('role', 'status');
   const labels = {
+    cancelled: say('当日记录显示航班已取消', 'Dated record shows a cancellation'),
+    diverted: say('当日记录显示航班备降', 'Dated record shows a diversion'),
     duplicate: say('疑似重复', 'Possible duplicate'), overlap: say('行程重叠', 'Overlapping flights'),
     backwards: say('到达未晚于出发', 'Nonpositive duration'), future: say('未来航班标记已乘坐', 'Future flight marked flown'),
     conflict: say('记录不一致', 'Conflicting values'), route_mismatch: say('航线不同', 'Route mismatch'),
@@ -146,8 +148,11 @@ export function mountDatedReview(host, options) {
     const list = el('div'), controls = el('div'), filter = el('select');
     const problems = rows.filter(r => r.issue), fills = rows.filter(r => r.fill);
     filter.setAttribute('aria-label', say('检查范围', 'Check results'));
-    const groups = [rows, problems, fills, rows.filter(r => r.outcome !== 'route_matched' && !r.issue)];
-    [say('全部', 'All'), say('需检查', 'Needs review'), say('可补充', 'Can fill'), say('缺乏依据', 'No corroboration')]
+    const disruptions = rows.filter(r => r.disruption);
+    const equipment = rows.filter(r => r.equipmentChange);
+    const groups = [rows, problems, fills, rows.filter(r => r.outcome !== 'route_matched' && !r.issue), disruptions, equipment];
+    [say('全部', 'All'), say('需检查', 'Needs review'), say('可补充', 'Can fill'), say('缺乏依据', 'No corroboration'),
+      say('取消或备降', 'Cancellations or diversions'), say('机型变更', 'Aircraft changes')]
       .forEach((name, i) => filter.add(new Option(name + ' (' + groups[i].length + ')', String(i))));
     summary.textContent = say('已检查 ' + rows.length + ' 段，需检查 ' + problems.length + ' 段。航班数据不能证明乘机。',
       'Checked ' + rows.length + ' flights. Review ' + problems.length + '. Flight data cannot prove travel.');
@@ -194,6 +199,11 @@ export function mountDatedReview(host, options) {
         const card = el('article');
         card.append(el('h4', [leg.date, leg.flightNumber, leg.from, '→', leg.to].filter(Boolean).join(' ')),
           el('p', [row.outcome, ...row.flags, ...(row.conflicts || [])].map(k => labels[k]).join(' · ')));
+        if (row.disruption) card.prepend(el('strong', labels[row.disruption]));
+        if (row.equipmentChange) {
+          const { planned, actual } = row.equipmentChange;
+          card.append(el('p', labels.aircraftPlanned + ' ' + planned + ' → ' + labels.aircraftActual + ' ' + actual));
+        }
         if (row.source) card.append(el('small', row.source));
         if (row.unsupported?.length) card.append(el('p', say('缺少依据 · ', 'No evidence · ') +
           row.unsupported.map(k => labels[k]).join(' · ')));
@@ -264,6 +274,8 @@ export function watchReview({ scope, request, flights, check, say }) {
       const parts = [title];
       const issues = rows.filter(row => row.issue).length;
       const fills = rows.filter(row => row.fill).length;
+      const disruptions = rows.filter(row => row.disruption).length;
+      if (disruptions) parts.push(say(disruptions + ' 段取消或备降', disruptions + ' cancelled or diverted'));
       if (issues) parts.push(say(issues + ' 段需检查', issues + ' to review'));
       if (fills) parts.push(say(fills + ' 段可补充', fills + ' to complete'));
       check.textContent = parts.join(' · ');

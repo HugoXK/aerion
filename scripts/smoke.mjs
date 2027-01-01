@@ -47,8 +47,37 @@ try{
  // The archive starts empty and stays empty until real records are written: the journey below is seeded through the form, never by a demo button.
  // The last leg states a clock, an overnight arrival date and both zones; the three before it state none, so the ledger is asserted with and without a clock.
  const seed=[['2024-12-01','SFO','PVG','UA','B77W','UA857'],['2025-03-01','PVG','SZX','MU','A320','MU0001'],['2025-05-01','SZX','SIN','SQ','B789','SQ0001'],['2025-07-01','SIN','HND','NH','B789','NH0001',{departureTime:'08:30',arrivalTime:'11:05',arrivalDate:'2025-07-02',departureZone:'Asia/Singapore',arrivalZone:'Asia/Tokyo'}]];const seedForm=page.locator('#flight-form');
- for(const [index,[date,from,to,airline,aircraft,number,clock]] of seed.entries()){for(const [k,v] of Object.entries({date,from,to,airline,aircraft,number,...(clock||{})}))await seedForm.locator('[name='+k+']').fill(v);await seedForm.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(n=>document.querySelectorAll('#flights .record').length===n,index+1);}
- await page.locator('#unlocked .reveal[data-kind=airline]').waitFor();
+ // Hold the first B789 reveal until the second one has rendered. A late
+ // manifest response must never replace the newest airline's notice.
+ for(const [index,[date,from,to,airline,aircraft,number,clock]] of seed.entries()){
+  if(index===2){
+   await page.locator('#unlocked a[href="#/detail/airline/MU"]').waitFor();
+   await page.evaluate(async()=>{
+    const assets=await import('./domain/assets.mjs');
+    assets.resetAssetManifest();
+    const original=window.fetch;
+    window.fetch=async function(input,...args){
+     if(!String(input).endsWith('assets/manifest.json'))return original.call(this,input,...args);
+     window.fetch=original;
+     await new Promise(resolve=>{ window.releaseReveal=resolve; });
+     return new Response(null,{status:404});
+    };
+   });
+  }
+  for(const [k,v] of Object.entries({date,from,to,airline,aircraft,number,...(clock||{})}))await seedForm.locator('[name='+k+']').fill(v);
+  await seedForm.getByRole('button',{name:'保存飞行'}).click();
+  await page.waitForFunction(n=>document.querySelectorAll('#flights .record').length===n,index+1);
+  if(index===2)await page.waitForFunction(()=>!!window.releaseReveal);
+ }
+ const latestReveal=page.locator('#unlocked a[href="#/detail/airline/NH"] .reveal[data-kind=airline]');
+ await latestReveal.waitFor();
+ await page.evaluate(async()=>{
+  window.releaseReveal();
+  delete window.releaseReveal;
+  await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+  await (await import('./domain/assets.mjs')).loadAssetManifest();
+ });
+ assert.equal(await latestReveal.count(),1,'an older reveal must not replace the last flight');
  // An affordance is an inline SVG, never a character: the north east arrow and the airplane are emoji-capable code points that a phone paints from its colour emoji font.
  assert.ok(await page.locator('#unlocked svg.glyph').count()>=2,'the toast draws its arrow and its close mark as icons');
  assert.equal(await page.locator('#unlocked .reveal[data-kind=aircraft]').count(),0,'a second B789 must not unlock again');

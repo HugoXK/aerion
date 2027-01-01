@@ -427,6 +427,12 @@ upcoming after the first stated minute.
 
 **Import CSV** opens a local file review in Flights, Capture and Settings.
 Map date, origin and destination, then inspect duplicates and excluded rows.
+Dated Flighty CSV exports require Date, From and To. Aerion recognizes gate
+timestamps with cabin, tail, aircraft name or reason headers. It prefers
+scheduled local gate columns, using actual columns only if scheduled headers
+are absent. Check the selected columns and overnight arrival dates in the
+preview. PNR, aircraft names and flight reasons are excluded by default.
+Cancellation is preserved. Other rows remain unconfirmed by default.
 Only proposing changes writes a pending set. Review the items in Capture
 before approval. The browser archive also accepts a private JSON backup
 with a replacement summary and separate confirmation. The limit is 5 MiB.

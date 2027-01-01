@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import csv
 import datetime as dt
+from functools import lru_cache
 import io
 import itertools
 import json
@@ -218,6 +219,37 @@ def route_candidates(cursor):
             yield from reconcile(rows)
 
 
+def paired_codes(rows):
+    """Only one-to-one pairs are useful for offering a different lookup."""
+    options = {}
+    for row in rows:
+        iata, icao = row.get('code'), row.get('icao')
+        if not (isinstance(iata, str) and isinstance(icao, str) and
+                re.fullmatch('[A-Z][A-Z0-9]|[0-9][A-Z]', iata) and re.fullmatch('[A-Z]{3}', icao)):
+            continue
+        options.setdefault(iata, set()).add(icao)
+        options.setdefault(icao, set()).add(iata)
+    return {code: other for code, choices in options.items() if len(choices) == 1
+            for other in choices if len(options[other]) == 1}
+
+
+@lru_cache(maxsize=1)
+def airline_pairs():
+    path = Path(__file__).resolve().parents[1] / 'data' / 'catalogue' / 'airlines.json'
+    try:
+        return paired_codes(json.loads(path.read_text(encoding='utf-8'))['rows'])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        # The optional directory must never disable exact or adjacent lookups.
+        return {}
+
+
+def alternate_number(code):
+    # Keep digit-bearing IATA designators intact, e.g. U2 or 9C.
+    size = 3 if code[:3].isalpha() else 2
+    other = airline_pairs().get(code[:size])
+    return other + code[size:] if other else None
+
+
 def lookup(body, airports, connection=None, *, alternatives=False):
     if not isinstance(body, dict) or set(body) != {'date', 'flightNumber'}:
         raise ValueError('expected only date and flight number')
@@ -250,7 +282,17 @@ def lookup(body, airports, connection=None, *, alternatives=False):
                     hint = {k: match[k] for k in ('date', 'from', 'to', 'departureTime') if match.get(k)}
                     if hint not in adjacent:
                         adjacent.append(hint)
-            return {'status': 'missing', 'matches': [], 'dateAvailable': bool(covered), 'adjacent': adjacent}
+            missing = {'status': 'missing', 'matches': [], 'dateAvailable': bool(covered), 'adjacent': adjacent}
+            # A catalogue has no historical validity window. Offer an explicit
+            # re-query, never a match, even for a single same-day occurrence.
+            alternate = alternate_number(code) if covered else None
+            if alternate:
+                candidates = lookup({'date': date, 'flightNumber': alternate}, airports, cx)['matches']
+                routes = sorted({(m['from'], m['to']) for m in candidates})
+                if routes:
+                    missing['alternate'] = {'flightNumber': alternate,
+                                            'routes': [{'from': a, 'to': b} for a, b in routes]}
+            return missing
     # Never turn one unsupported segment into a unique but wrong match.
     if len(rows) > 16 or any(row[2] not in airports or row[3] not in airports for row in rows):
         return {'status': 'ambiguous', 'matches': []}
@@ -288,9 +330,10 @@ def open_index(path):
     return contextlib.closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=1))
 
 
-def review(record, airports, connection=None):
+def review(record, airports, connection=None, *, interactive=False):
     """Compare a persisted leg, never traveller-supplied verification flags."""
-    result = lookup({'date': record['date'], 'flightNumber': record['flightNumber']}, airports, connection)
+    result = lookup({'date': record['date'], 'flightNumber': record['flightNumber']}, airports, connection,
+                    alternatives=interactive)
     same = [m for m in result['matches'] if all(m[k] == record[k] for k in ('from','to'))]
     report = {'id': record['id'], 'revision': record.get('revision'), 'travel': 'self_reported',
               'outcome': 'unverified', 'matched': [], 'conflicts': [], 'unsupported': []}

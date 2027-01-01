@@ -945,6 +945,14 @@ field names and source labels, so share it only with an intended recipient.
 It omits seat, tail number, notes, archive identifiers and proposed values.
 It is an unsigned checklist and cannot serve as a boarding certificate.
 
+### Check a different airline code
+
+When the exact number has no dated record, the flight editor checks the
+local airline catalogue for a unique IATA and ICAO pair. If the other number
+has records on the same date, review the proposed routes and choose Look up
+to run a fresh search. A current code pairing cannot establish historical
+identity. The archive checker never uses it to corroborate a flight.
+
 ### Find a flight without a number
 
 In Add flight, leave the number empty and enter departure date, origin and

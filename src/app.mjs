@@ -58,8 +58,8 @@ const statusBadge=(s)=>{const key=statusNames[s]?s:'unknown';return el('span',st
 
 let pageNumber=1;const pageSize=20;
 let saving=false;
-let unlockTimer;
-function dismissUnlock(){const panel=$('unlocked');if(!panel)return;panel.hidden=true;panel.replaceChildren();clearTimeout(unlockTimer)}
+let unlockTimer, currentUnlock;
+function dismissUnlock(){currentUnlock=null;const panel=$('unlocked');if(!panel)return;panel.hidden=true;panel.replaceChildren();clearTimeout(unlockTimer)}
 async function showUnlocks(before, after) {
  const panel = $('unlocked');
  if (!panel) return;
@@ -80,13 +80,13 @@ async function showUnlocks(before, after) {
  // cannot be read only changes the pictures: every card then says 素材待补.
  panel.hidden = false;
  const token = Symbol('unlock');
- panel.dataset.unlockToken = String(token);
+ currentUnlock = token;
  await new Promise(resolve => setTimeout(resolve, 0));
- if (panel.dataset.unlockToken !== String(token) || panel.hidden) return;
+ if (currentUnlock !== token || panel.hidden) return;
  try {
   if (assetManifestState().state === 'idle') await loadAssetManifest();
  } catch { /* the cards fall back to their typographic plate */ }
- if (panel.dataset.unlockToken !== String(token) || panel.hidden) return;
+ if (currentUnlock !== token || panel.hidden) return;
  const content = document.createDocumentFragment();
  const close = btn(undefined, dismissUnlock);
  close.append(icon('close','glyph-em'));

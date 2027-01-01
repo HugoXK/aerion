@@ -74,6 +74,10 @@ class FlightFactsTests(unittest.TestCase):
         node = Node(self)
         token = node.local_token()
         path = '/api/flights/lookup'
+        check = '/api/next/session-check'
+        self.assertTrue(node.call('GET',check,token=token).json()['datedAlerts'])
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=''):
+            self.assertFalse(node.call('GET',check,token=token).json()['datedAlerts'])
         self.assertEqual(node.call('POST',path,QUERY).status,401)
         self.assertEqual(node.call('POST',path,dict(QUERY,verified=True),token).status,400)
         self.assertEqual(node.call('POST',path,{'id':'missing'},token).status,404)

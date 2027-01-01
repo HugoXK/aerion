@@ -2978,14 +2978,14 @@ function wishPanel(state) {
   return root;
 }
 
-let flightAlerts;
+let flightAlerts, alertRequest;
 function stopFlightAlerts() {
   flightAlerts?.scope.close();
   flightAlerts = null;
 }
 function syncFlightAlerts() {
   const state = archive?.state;
-  if (!writable() || recoveryVisible || archive.preview || !nodeRequest || archiveResolution?.stale ||
+  if (!writable() || recoveryVisible || archive.preview || !nodeRequest || alertRequest !== nodeRequest || archiveResolution?.stale ||
       !['workspace', 'local-single-user'].includes(session.mode)) return stopFlightAlerts();
   if (flightAlerts?.state === state && flightAlerts.request === nodeRequest && flightAlerts.locale === locale) return;
   stopFlightAlerts();
@@ -3396,6 +3396,7 @@ async function start() {
       nodeRequest = bound;
       try {
         const check = await api('next/session-check', undefined, { binding, signal: startup.signal });
+        alertRequest = check.datedAlerts === true ? bound : null;
         if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {

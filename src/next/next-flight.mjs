@@ -31,7 +31,7 @@ function formatter(zone) {
   return formatters.get(zone);
 }
 
-function zoneValid(value) {
+export function zoneValid(value) {
   if (typeof value !== 'string' || !ZONE.test(value)) return false;
   if (value.includes('+') && !ZONE_PLUS.test(value)) return false;
   try {

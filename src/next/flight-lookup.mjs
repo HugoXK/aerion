@@ -1,4 +1,5 @@
 import { flight } from '../core.mjs';
+import { zoneValid } from './next-flight.mjs';
 
 // Dated operator data can corroborate a flight, never its passengers.
 const fillable = ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'departureTime', 'arrivalTime', 'arrivalDate', 'departureZone', 'arrivalZone',
@@ -21,9 +22,7 @@ export function previousZones(flights) {
     }
   }
   for (const [code, zone] of zones) {
-    if (!zone) zones.delete(code);
-    else try { new Intl.DateTimeFormat('en', { timeZone: zone }); }
-    catch { zones.delete(code); }
+    if (!zoneValid(zone)) zones.delete(code);
   }
   return zones;
 }

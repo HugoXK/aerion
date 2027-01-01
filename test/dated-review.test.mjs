@@ -185,3 +185,18 @@ test('ambiguous DST arrivals never supply transfer intervals', () => {
   const preview = transferPreview([leg,next], Date.parse('2026-10-31T00:00Z'));
   assert.deepEqual(preview(leg, { arrivalTime:'02:45' }), []);
 });
+
+test('an omitted same-day arrival uses only matching dated context without mutating the archive', () => {
+  const leg = { id:'in', revision:4, flightNumber:'AA1', status:'scheduled', from:'BOS', to:'JFK',
+    date:'2026-04-01', departureTime:'09:30', arrivalTime:'11:00',
+    departureZone:'America/New_York', arrivalZone:'America/New_York' };
+  const next = { ...leg, id:'out', flightNumber:'AA2', from:'JFK', to:'LAX', departureTime:'12:00', arrivalTime:'' };
+  const preview = context => transferPreview([leg, next], Date.parse('2026-04-01T00:00Z'), context)(
+    next, { departureTime:'13:30' });
+  const report = { id:leg.id, revision:4, sameDayArrival:true };
+  assert.deepEqual(preview([]), []);
+  assert.deepEqual(preview([{...report,revision:3}]), []);
+  assert.deepEqual(preview([{...report,disruption:'cancelled'}]), []);
+  assert.deepEqual(preview([report]), [{ airport:'JFK', inbound:'AA1', outbound:'AA2', previous:60, proposed:150 }]);
+  assert.equal(leg.arrivalDate, undefined);
+});

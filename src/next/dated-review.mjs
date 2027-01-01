@@ -177,16 +177,24 @@ export function scheduleEdit(row) {
 
 // Keep the saved itinerary order fixed while previewing one edit. Re-sorting
 // after an earlier departure could hide the very conflict we need to show.
-export function transferPreview(flights, now = Date.now()) {
-  const board = upcomingDepartures(flights, { now: now - 48 * 3600000 });
+export function transferPreview(flights, now = Date.now(), reports = []) {
+  const context = new Map(reports.map(row => [row.id, row]));
+  const timed = flights.map(leg => {
+    const row = context.get(leg.id);
+    return !leg.arrivalDate && row?.sameDayArrival && row.revision === leg.revision
+      ? { ...leg, arrivalDate:leg.date } : leg;
+  });
+  const board = upcomingDepartures(timed, { now: now - 48 * 3600000 });
   const positions = new Map(board.map(({ leg }, i) => [leg.id, i]));
   return (leg, fields) => {
     const i = positions.get(leg.id);
     if (i === undefined || leg.experience === 'disputed') return [];
-    const before = calendarEntry(leg), after = calendarEntry({ ...leg, ...fields });
+    const saved = board[i].leg;
+    const before = calendarEntry(saved), after = calendarEntry({ ...saved, ...fields });
     const impacts = [];
     function pair(left, right, oldEnd, oldStart, newEnd, newStart) {
-      if (!left || !right || left.to !== right.from || !left.arrivalZone ||
+      if (!left || !right || context.get(left.id)?.disruption || context.get(right.id)?.disruption ||
+          left.to !== right.from || !left.arrivalZone ||
           left.arrivalZone !== right.departureZone || ![oldEnd, oldStart, newEnd, newStart].every(Number.isFinite)) return;
       const previous = (oldStart - oldEnd) / 60000;
       const proposed = (newStart - newEnd) / 60000;
@@ -322,11 +330,12 @@ export function mountDatedReview(host, options) {
           for (const text of comparison) card.append(el('p', text));
         }
         const command = scheduleEdit(row);
-        const backwards = command && calendarEntry({ ...leg, ...command.fields })?.backwards;
+        const backwards = command && calendarEntry({ ...leg, ...(row.sameDayArrival ? { arrivalDate:leg.date } : {}),
+          ...command.fields })?.backwards;
         if (backwards) card.append(el('p', say('新计划的到达时间未晚于出发，请核对日期和时区。',
           'Arrival would not follow departure. Review dates and time zones.')));
         if (command && !backwards && request && version) {
-          transfers ??= transferPreview(state.flights);
+          transfers ??= transferPreview(state.flights, Date.now(), rows);
           const impacts = transfers(leg, command.fields);
           const interval = minutes => minutes < 0
             ? say('重叠 ' + -minutes + ' 分钟', 'Overlap of ' + -minutes + ' min')

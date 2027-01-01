@@ -211,8 +211,9 @@ try {
     // real node and replacement index, including withdrawal of the alert.
     const day = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const publish = async (operation, clock = '12:00') => {
-      await writeFile(revision, 'date,flightNumber,from,to,operation,departureTime,aircraftPlanned\n' +
-        day + ',AA32,JFK,LAX,' + operation + ',' + clock + ',B789\n');
+      await writeFile(revision, 'date,flightNumber,from,to,operation,departureTime,aircraftPlanned,arrivalTime,arrivalDate\n' +
+        day + ',AA31,BOS,JFK,scheduled,09:30,,11:00,' + day + '\n' +
+        day + ',AA32,JFK,LAX,' + operation + ',' + clock + ',B789,,\n');
       execFileSync('python3', ['server/flight_facts.py', flightIndex + '.new', revision, '--source', 'Operator']);
       await rename(flightIndex + '.new', flightIndex);
     };

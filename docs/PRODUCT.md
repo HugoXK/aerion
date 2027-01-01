@@ -959,7 +959,9 @@ scheduled and differences are limited to scheduled clocks, arrival date
 and planned aircraft, **Apply schedule update** previews the changes for
 one flight. For adjacent scheduled legs with exact times and matching
 airport zones, the preview and confirmation show how that one change
-affects the saved transfer intervals. Overlaps are highlighted. These
+affects the saved transfer intervals. When the archive omits a same-day
+arrival date, the preview can use a unique dated match that explicitly
+states that date and agrees with the saved arrival clock. Overlaps are highlighted. These
 intervals do not establish a protected connection or minimum transfer time.
 A change that places arrival at or before departure requires manual review.
 Confirm to replace the displayed values together. If other

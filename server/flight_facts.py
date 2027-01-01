@@ -204,7 +204,7 @@ def route_candidates(cursor):
             yield from reconcile(rows)
 
 
-def lookup(body, airports, connection=None):
+def lookup(body, airports, connection=None, *, alternatives=False):
     if not isinstance(body, dict) or set(body) != {'date', 'flightNumber'}:
         raise ValueError('expected only date and flight number')
     date = day(body['date']).isoformat()
@@ -219,6 +219,24 @@ def lookup(body, airports, connection=None):
                               (date, code, date, code)).fetchall()
         else:
             rows = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND flightNumber=? LIMIT 17', (date, code)).fetchall()
+        if not rows and alternatives:
+            # Only interactive misses get hints. Never use another day's
+            # facts to corroborate an archive entry or suggest equipment.
+            covered = cx.execute('SELECT 1 FROM facts WHERE date=? LIMIT 1', (date,)).fetchone()
+            adjacent = []
+            for delta in (-1, 1):
+                try:
+                    other = (day(date) + dt.timedelta(days=delta)).isoformat()
+                except OverflowError:
+                    continue
+                result = lookup({'date': other, 'flightNumber': code}, airports, cx)
+                for match in result['matches']:
+                    if match['operation'] not in ('operated', 'scheduled'):
+                        continue
+                    hint = {k: match[k] for k in ('date', 'from', 'to', 'departureTime') if match.get(k)}
+                    if hint not in adjacent:
+                        adjacent.append(hint)
+            return {'status': 'missing', 'matches': [], 'dateAvailable': bool(covered), 'adjacent': adjacent}
     # Never turn one unsupported segment into a unique but wrong match.
     if len(rows) > 16 or any(row[2] not in airports or row[3] not in airports for row in rows):
         return {'status': 'ambiguous', 'matches': []}

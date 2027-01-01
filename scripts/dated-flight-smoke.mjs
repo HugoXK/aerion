@@ -14,6 +14,9 @@ try {
   if (!supplied) {
     const csv = join(dir, 'flights.csv');
     await writeFile(csv, 'date,flightNumber,from,to,operation,departureTime,arrivalTime,registration,aircraftPlanned,aircraftActual\n' +
+      '2025-05-01,AA30,JFK,LAX,operated,06:00,09:20,N117AN,A321,A21N\n' +
+      '2025-05-01,AA30,JFK,LAX,scheduled,09:00,12:20,,B789,\n' +
+      '2025-05-01,AA30,JFK,LAX,cancelled,11:00,14:20,,B789,\n' +
       '2025-05-01,AA1,JFK,LAX,scheduled,07:00,10:20,,A321,\n' +
       '2025-05-01,AA1,JFK,LAX,operated,07:00,10:20,N117AN,,A21N\n' +
       '2025-05-02,AA10,JFK,LAX,operated,07:00,10:20,N117AN,A321,A21N\n' +
@@ -45,6 +48,34 @@ try {
   await page.keyboard.type('K');
   assert.equal(await field('from').inputValue(), 'JFK');
   await field('from').fill('');
+  if (!supplied) {
+    await field('date').fill('2025-04-30');
+    await field('flightNumber').fill('AA1');
+    await dialog.getByText('暂未收录这一天的航班。').waitFor();
+    assert.equal(await field('date').inputValue(), '2025-04-30');
+    assert.equal(await field('from').inputValue(), '');
+    assert.equal(await field('registration').inputValue(), '');
+    await dialog.getByRole('button', { name: /改查 2025-05-01.*JFK.*LAX/ }).click();
+    await dialog.getByText(/已补齐空白项/).waitFor();
+    assert.equal(await field('date').inputValue(), '2025-05-01');
+    assert.equal(await field('status').inputValue(), 'unknown');
+    await field('flightNumber').fill('AA30');
+    const choices = dialog.getByRole('button', { name: /补充空白项/ });
+    await choices.first().waitFor();
+    assert.equal(await choices.count(), 2);
+    await dialog.getByRole('button', { name: /补充空白项.*06:00/ }).click();
+    assert.equal(await field('registration').inputValue(), 'N117AN');
+    await field('seat').fill('4C');
+    await field('arrivalTime').fill('13:50');
+    await dialog.getByRole('button', { name: /补充空白项.*09:00/ }).click();
+    assert.equal(await field('registration').inputValue(), '');
+    assert.equal(await field('aircraftActual').inputValue(), '');
+    assert.equal(await field('aircraftPlanned').inputValue(), 'B789');
+    assert.equal(await field('departureTime').inputValue(), '09:00');
+    assert.equal(await field('arrivalTime').inputValue(), '13:50');
+    assert.equal(await field('seat').inputValue(), '4C');
+    await field('arrivalTime').fill('');
+  }
   await field('date').fill('2025-05-01');
   await field('flightNumber').fill('AA1');
   await dialog.getByText(/已补齐空白项/).waitFor();
@@ -110,8 +141,11 @@ try {
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByRole('button', { name: '添加航班', exact: true }).first().click();
     await field('date').fill('2025-05-02');
+    await field('flightNumber').fill('AA999');
     await field('from').fill('JFK');
     await field('to').fill('LAX');
+    await dialog.getByText(/未查到匹配航班/).waitFor();
+    assert.equal(await field('flightNumber').inputValue(), 'AA999');
     await dialog.getByRole('button', { name: '按机场和日期查找航班' }).click();
     await dialog.getByRole('button', { name: /AA10.*07:00/ }).click();
     assert.equal(await field('flightNumber').inputValue(), 'AA10');

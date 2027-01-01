@@ -887,6 +887,15 @@ and nothing is handed over by a click with a modifier key, by a draft that
 is saved or being saved, by a blocked disclosure, or by an automatic
 navigation. The Capture panel itself offers only the Open approvals link.
 
+### Review cabin suggestions
+
+With model recognition enabled, Capture shows a proposed cabin before
+opening the editor. For pasted text the cabin must match an explicit name
+on the same flight. Booking letters alone do not qualify. Ambiguous or
+unsupported suggestions stay blank. For images and PDFs only the returned
+code is validated. Check it against the document before saving. A cabin
+suggestion never confirms passenger travel.
+
 ### Checking a boarding pass
 
 Capture reads PNG, JPEG and WebP boarding pass barcodes on device, up to

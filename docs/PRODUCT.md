@@ -934,6 +934,12 @@ These rows are excluded from batch completion. Filter Aircraft changes to
 compare planned and actual equipment from the same dated match. These
 notices depend on the installed index and do not send push notifications.
 
+For a cancellation notice, choose **Find other flights that day** to
+check a rebooking against other scheduled or operated flights on the same
+route. The list does not establish seat availability. Select a flight to
+review a new draft. Saving it keeps the original record and leaves travel
+unconfirmed. The original seat and notes stay with the original flight.
+
 Review differences first. The editor shows the dated source and lets the
 traveller correct one value at a time. For matching routes, select up to 250
 non-conflicting records to fill missing scheduled times, equipment and

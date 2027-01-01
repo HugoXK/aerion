@@ -303,9 +303,46 @@ def lookup(body, airports, connection=None, *, alternatives=False):
     return {'status': 'found' if matches else 'missing', 'matches': matches}
 
 
+def replacement_candidates(cursor, excluded):
+    # Resolve exclusions across the whole route before pagination. A marketing
+    # code may hide the same aircraft movement as a cancelled operating number.
+    rows = list(itertools.islice(cursor, 5001))
+    if len(rows) > 5000:
+        raise ValueError('route too large')
+    choices, operators = {}, {}
+    blocked = set(excluded)
+    for _, group in itertools.groupby(rows, occurrence_key):
+        facts = reconcile(list(group))
+        if len(facts) != 1 or facts[0]['operation'] not in ('scheduled', 'operated'):
+            for fact in facts:
+                blocked.update((fact['flightNumber'], fact.get('operatingFlightNumber', '')))
+            continue
+        fact = facts[0]
+        operator = fact.get('operatingFlightNumber') or fact['flightNumber']
+        operators.setdefault(fact['flightNumber'], set()).add(operator)
+        choices.setdefault(operator, []).append(fact)
+    for code, identities in operators.items():
+        if len(identities) > 1:
+            blocked.update(identities)
+            blocked.add(code)
+    for operator, records in choices.items():
+        if operator in blocked or any(m['flightNumber'] in blocked for m in records):
+            continue
+        # Avoid choosing one marketing record arbitrarily when the published
+        # details of a single operating flight disagree.
+        shared = ('arrivalTime', 'arrivalDate', 'aircraftActual', 'aircraftPlanned',
+                  'registration', 'operatingCarrier', 'departureZone', 'arrivalZone')
+        if (len({m.get('departureTime') for m in records}) != 1 or
+                any(len({m[k] for m in records if m.get(k)}) > 1 for k in shared)):
+            continue
+        yield next((m for m in records if m['flightNumber'] == operator), records[0])
+
+
 def route_search(body, airports):
-    if not isinstance(body, dict) or set(body) not in ({'date','from','to'}, {'date','from','to','offset'}):
+    required = {'date','from','to'}
+    if not isinstance(body, dict) or not required <= set(body) <= required | {'offset','replacementFor'}:
         raise ValueError('route')
+    original = number(body['replacementFor']) if 'replacementFor' in body else None
     date = day(body['date']).isoformat()
     start, end = body['from'], body['to']
     offset = body.get('offset', 0)
@@ -316,12 +353,19 @@ def route_search(body, airports):
     if not path:
         return {'status':'unavailable','matches':[]}
     with open_index(path) as cx:
+        if original:
+            result = lookup({'date': date, 'flightNumber': original}, airports, cx)
+            same = [m for m in result['matches'] if m['from'] == start and m['to'] == end]
+            if len(same) != 1 or same[0]['operation'] != 'cancelled':
+                return {'status':'stale','matches':[]}
+            excluded = {original, same[0]['flightNumber'], same[0].get('operatingFlightNumber', '')}
         cursor = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND "from"=? AND "to"=? '
                             'ORDER BY departureTime, flightNumber, source, registration',
                             (date,start,end))
         # Paginate logical choices, so a schedule and an operation straddling
         # a page boundary cannot be offered separately.
-        rows = list(itertools.islice(route_candidates(cursor), offset, offset + 11))
+        candidates = replacement_candidates(cursor, excluded) if original else route_candidates(cursor)
+        rows = list(itertools.islice(candidates, offset, offset + 11))
     return {'status':'found' if rows else 'missing', 'matches':rows[:10],
             'next':offset+10 if len(rows)>10 and offset<1000 else None}
 
@@ -349,6 +393,8 @@ def review(record, airports, connection=None, *, interactive=False):
         operation, status = fact['operation'], record.get('status')
         # Operational notices require a unique same-route observation. They
         # say nothing about whether this particular traveller was on board.
+        if operation == 'cancelled':
+            report['canSearchAlternatives'] = True
         if operation in ('cancelled', 'diverted') and operation != status:
             report['disruption'] = operation
         if ((operation == 'cancelled' and status in ('flown', 'diverted')) or

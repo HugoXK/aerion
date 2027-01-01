@@ -13,7 +13,7 @@ const model = createServer(async (request, response) => {
   if (typeof requests.at(-1) === 'string') {
     if (requests.at(-1).includes('CX368')) {
       legs[0] = { date: '2025-05-02', from: 'HKG', to: 'PVG', flightNumber: 'CX368' };
-    } else legs[0].seat = '22A';
+    } else Object.assign(legs[0], { seat: '22A', cabin: 'W' });
     legs.push({ flightNumber: 'invalid' });
   }
   response.setHeader('Content-Type', 'application/json');
@@ -35,15 +35,18 @@ try {
   await page.goto(node.url + '/#/capture');
   const fill = page.getByRole('button', { name: '智能填表', exact: true });
   const review = page.getByRole('button', { name: /核对并填写.*CX367/ });
-  await page.locator('#view textarea').first().fill('2025-05-01 PVG HKG CX367\nMU5101 PVG PEK 22A');
+  await page.locator('#view textarea').first().fill('2025-05-01 PVG HKG CX367 超级经济舱\nMU5101 PVG PEK 22A');
   await fill.click();
   await page.getByText(/无法核实，已留空.*座位/).waitFor();
   await page.getByText(/部分航段无法核实/).waitFor();
+  assert.match(await review.innerText(), /超级经济舱/);
   await review.click();
+
   const dialog = page.locator('dialog.leg-editor');
   assert.equal(await dialog.locator('[name=status]').inputValue(), 'unknown');
   assert.equal(await dialog.locator('[name=from]').inputValue(), 'PVG');
   assert.equal(await dialog.locator('[name=seat]').inputValue(), '');
+  assert.equal(await dialog.locator('[name=cabin]').inputValue(), 'W');
   await dialog.locator('[name=seat]').fill('14C');
   await dialog.locator('[type=submit]').click();
   await dialog.waitFor({ state: 'detached' });
@@ -84,6 +87,7 @@ try {
   assert.equal(backup.suggestedFilename(), 'aerion-workspace.private.json');
   const { readFile } = await import('node:fs/promises');
   const data = JSON.parse(await readFile(await backup.path(), 'utf8'));
+  assert.equal(data.state.flights[0].cabin, 'W');
   assert.equal(data.state.flights[0].seat, '14C');
   assert.equal(data.state.flights[0].status, 'unknown');
   await page.goto(node.url + '/#/capture');

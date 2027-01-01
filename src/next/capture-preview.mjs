@@ -409,7 +409,9 @@ export function mountReview({ recognition, archive, draft, isCurrent, writable, 
         if (draft.skipped) suggestions.append(node('p', say(
           '部分航段无法核实，请对照原文补录。', 'Some flights could not be verified. Check the source for missing flights.')));
         for (const leg of draft.legs) {
-          const label = [leg.date, leg.flightNumber, (leg.from || '…') + ' → ' + (leg.to || '…')].filter(Boolean).join(' · ');
+          const cabins = { F: say('头等舱', 'First class'), J: say('公务舱', 'Business class'),
+            W: say('超级经济舱', 'Premium economy'), Y: say('经济舱', 'Economy') };
+          const label = [leg.date, leg.flightNumber, cabins[leg.cabin], (leg.from || '…') + ' → ' + (leg.to || '…')].filter(Boolean).join(' · ');
           suggestions.append(action(say('核对并填写 ', 'Review and fill ') + label, () => {
             if (!can() || blocked() || archive.preview || !draft.legs?.includes(leg)) return;
             recognition.open(leg, () => {
@@ -421,7 +423,7 @@ export function mountReview({ recognition, archive, draft, isCurrent, writable, 
           if (omitted?.length) {
             const fields = {
               flightNumber: say('航班号', 'flight number'), date: say('日期', 'date'),
-              from: say('出发机场', 'origin'), to: say('到达机场', 'destination'), seat: say('座位', 'seat'),
+              from: say('出发机场', 'origin'), to: say('到达机场', 'destination'), seat: say('座位', 'seat'), cabin: say('舱位', 'cabin'),
               departureTime: say('起飞时间', 'departure time'), arrivalTime: say('到达时间', 'arrival time'),
             };
             suggestions.append(node('p', say('无法核实，已留空 · ', 'Unverified and left blank · ')

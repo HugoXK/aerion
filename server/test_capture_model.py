@@ -115,6 +115,28 @@ class CaptureTests(unittest.TestCase):
         model.complete.return_value = {"legs": list(rows)}
         return extract(model, {"text": text}, review=True)
 
+    def test_cabin_must_be_named_in_the_same_flight(self):
+        for label, code in [('商务舱', 'J'), ('公務艙', 'J'), ('First class', 'F'), ('Cabin: Business', 'J'),
+                            ('Premium Economy', 'W'), ('超級經濟艙', 'W'), ('经济舱', 'Y')]:
+            leg = dict(flightNumber="CX367", cabin=code)
+            self.assertEqual(self.recognize("CX367 PVG HKG " + label, leg), {"legs": [leg]})
+        for label, code in [('Premium economy', 'Y'), ('Premium\nEconomy', 'Y'), ('超级经济舱', 'Y'), ('Fare J', 'J'),
+                            ('Business trip', 'J'), ('Economy / Business Class', 'J'),
+                            ('升舱至头等舱', 'F'), ('Business class lounge', 'J'),
+                            ('\nMU5101 PVG PEK 商务舱', 'J'), ('商务舱 MU5101', 'J')]:
+            answer = self.recognize("CX367 PVG HKG " + label, dict(flightNumber="CX367", cabin=code))
+            self.assertEqual(answer["legs"], [{"flightNumber":"CX367"}])
+            self.assertEqual(answer["review"], [["cabin"]])
+
+    def test_multimodal_cabin_is_a_reviewable_code_only(self):
+        with FakeEndpoint(draft={"legs":[{"flightNumber":"CX367","cabin":"j","status":"flown"},
+                                        {"flightNumber":"CX368","cabin":"Z"}]}) as endpoint:
+            body = {"data":"data:application/pdf;base64," + base64.b64encode(b"%PDF-1.4").decode()}
+            with patch.dict(os.environ, AERION_CAPTURE_PDF_RENDER="0"):
+                result = extract(LocalModel(endpoint.url), body, review=True)
+            self.assertEqual(result["legs"], [{"flightNumber":"CX367","cabin":"J"},{"flightNumber":"CX368"}])
+            self.assertEqual(result["review"], [[], ["cabin"]])
+
     def test_missing_prediction_cannot_lend_fields(self):
         result = self.recognize("MU5101 PVG PEK\nCX367 PVG HKG 14C 09:00",
                                 dict(flightNumber="MU5101", to="HKG", seat="14C", departureTime="09:00"))

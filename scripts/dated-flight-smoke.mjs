@@ -211,17 +211,32 @@ try {
     // real node and replacement index, including withdrawal of the alert.
     const day = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const publish = async (operation, clock = '12:00') => {
-      await writeFile(revision, 'date,flightNumber,from,to,operation,departureTime,aircraftPlanned\n' +
-        day + ',AA32,JFK,LAX,' + operation + ',' + clock + ',B789\n');
+      await writeFile(revision, 'date,flightNumber,from,to,operation,departureTime,aircraftPlanned,arrivalTime,arrivalDate\n' +
+        day + ',AA31,BOS,JFK,scheduled,09:30,,11:00,' + day + '\n' +
+        day + ',AA32,JFK,LAX,' + operation + ',' + clock + ',B789,,\n');
       execFileSync('python3', ['server/flight_facts.py', flightIndex + '.new', revision, '--source', 'Operator']);
       await rename(flightIndex + '.new', flightIndex);
     };
     await publish('scheduled');
+    await page.getByRole('button', { name: '添加航班', exact:true }).first().click();
+    await field('date').fill(day);
+    await field('flightNumber').fill('AA31');
+    await field('from').fill('BOS');
+    await field('to').fill('JFK');
+    await field('departureTime').fill('09:30');
+    await field('arrivalTime').fill('11:00');
+    await field('arrivalDate').fill(day);
+    for (const name of ['departureZone','arrivalZone']) await field(name).fill('America/New_York');
+    await field('status').selectOption('scheduled');
+    await dialog.getByRole('button', { name:'保存航班', exact:true }).click();
+    await dialog.waitFor({ state:'detached' });
+    await page.getByText('航段已保存。', { exact:true }).waitFor();
     await page.getByRole('button', { name: '添加航班', exact: true }).first().click();
     await field('date').fill(day);
     await field('flightNumber').fill('AA32');
     await dialog.getByText(/已补齐空白项/).waitFor();
     await field('status').selectOption('scheduled');
+    await field('departureZone').fill('America/New_York');
     await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
     await dialog.waitFor({ state: 'detached' });
     await page.getByText('航段已保存。', { exact: true }).waitFor();
@@ -244,8 +259,11 @@ try {
     await alerts.getByRole('link', { name:'对照变更' }).click();
     const applySchedule = page.getByRole('button', { name:'采用新计划' });
     await page.getByText('计划出发 · 12:00 → 13:30', { exact:true }).waitFor();
-    page.once('dialog', prompt => prompt.dismiss());
+    await page.getByText(/JFK.*AA31.*AA32.*60 分钟 → 150 分钟/).waitFor();
+    let confirmation;
+    page.once('dialog', prompt => { confirmation = prompt.message(); return prompt.dismiss(); });
     await applySchedule.click();
+    assert.match(confirmation, /60 分钟 → 150 分钟/);
     await applySchedule.waitFor();
     page.once('dialog', prompt => prompt.accept());
     await applySchedule.click();

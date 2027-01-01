@@ -391,6 +391,13 @@ def review(record, airports, connection=None, *, interactive=False):
                          if record[key] == fact[key] else 'conflicts')
                 report[group].append(key)
         operation, status = fact['operation'], record.get('status')
+        # The archive normalizes a repeated date away. A dated reference
+        # can supply it for this preview only when the arrival clock agrees.
+        if (status == 'scheduled' and operation in ('scheduled', 'operated') and
+                not record.get('arrivalDate') and fact.get('arrivalDate') == record['date'] and
+                record.get('arrivalTime') and fact.get('arrivalTime') == record['arrivalTime'] and
+                'arrivalZone' not in report['conflicts']):
+            report['sameDayArrival'] = True
         # Show only reference values. The client displays the matching
         # revision's saved values and cannot promote a change to travel proof.
         changes = {key: fact[key] for key in report['conflicts']}

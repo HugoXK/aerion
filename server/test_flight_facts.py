@@ -94,6 +94,18 @@ class FlightFactsTests(unittest.TestCase):
         with patch.dict(os.environ,AERION_FLIGHT_INDEX=''):
             self.assertEqual(facts.lookup(QUERY,AIRPORTS)['status'],'unavailable')
 
+    def test_same_day_context_needs_an_explicit_matching_arrival(self):
+        leg = {**QUERY, 'from':'PVG','to':'HKG', 'status':'scheduled', 'id':'a', 'arrivalTime':'11:00'}
+        fact = {'from':'PVG','to':'HKG','operation':'scheduled','source':'Operator',
+                'arrivalTime':'11:00','arrivalDate':leg['date']}
+        with patch.object(facts, 'lookup', return_value={'matches':[fact]}):
+            self.assertTrue(facts.review(leg, AIRPORTS)['review']['sameDayArrival'])
+            self.assertNotIn('arrivalDate', leg)
+            for change in [{'arrivalTime':'10:00'}, {'arrivalDate':'2025-05-02'}, {'arrivalDate':''},
+                           {'operation':'cancelled'}]:
+                with patch.object(facts, 'lookup', return_value={'matches':[{**fact,**change}]}):
+                    self.assertNotIn('sameDayArrival', facts.review(leg, AIRPORTS)['review'])
+
     def test_schedule_diff_never_authorizes_mixed_conflicts_or_unsupported_claims(self):
         leg = {**QUERY, 'from':'PVG','to':'HKG', 'status':'scheduled', 'id':'a',
                'departureTime':'08:00','aircraftPlanned':'A320','seat':'12A','registration':'B-TEST'}

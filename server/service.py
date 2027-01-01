@@ -5519,7 +5519,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if path=="/api/billing/key/revoke" and self.command=="POST":
                     if registry is not None:self.require(principal,"owner")
                     return self.send(200,active.billing_revoke_key())
-                if path=="/api/next/session-check" and self.command=="GET":return self.send(200,{"bindingVersion":1})
+                if path=="/api/next/session-check" and self.command=="GET":
+                    return self.send(200,{"bindingVersion":1,"datedAlerts":bool(os.getenv("AERION_FLIGHT_INDEX"))})
                 if path=="/api/state":
                     return self.send(200,active.state() if self.command=="GET" else active.save(body.get("state"),body.get("revision")))
                 if path=="/api/restore" and self.command=="POST":

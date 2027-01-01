@@ -48,6 +48,26 @@ class FlightFactsTests(unittest.TestCase):
         self.assertEqual(cancelled['review']['conflicts'], ['status'])
         self.assertEqual(facts.review(dict(record,to='LAX'), AIRPORTS)['review']['outcome'],'route_mismatch')
 
+    def test_disruptions_and_equipment_changes_are_observations_only(self):
+        record = {**QUERY, 'id':'leg', 'from':'PVG', 'to':'HKG', 'status':'scheduled'}
+        operated = facts.review(record, AIRPORTS)['review']
+        self.assertEqual(operated['equipmentChange'], {'planned':'A359','actual':'B77W'})
+        self.assertNotIn('disruption', operated)
+        self.assertEqual(facts.review(dict(record, status='cancelled'), AIRPORTS)['review']['conflicts'], ['status'])
+        saved = dict(record, date='2025-05-02')
+        cancelled = facts.review(saved, AIRPORTS)['review']
+        self.assertEqual(cancelled['disruption'], 'cancelled')
+        self.assertNotIn('equipmentChange', cancelled)
+        self.assertNotIn('suggestions', cancelled)
+        self.assertNotIn('disruption', facts.review(dict(saved, status='cancelled'), AIRPORTS)['review'])
+        self.assertNotIn('disruption', facts.review(dict(saved, to='JFK'), AIRPORTS)['review'])
+        with patch.object(facts, 'lookup', return_value={'matches':[
+                {'from':'PVG','to':'HKG','operation':'diverted','source':'Operator','registration':'B-KPA'}]}):
+            report = facts.review(saved, AIRPORTS)['review']
+            self.assertEqual(report['disruption'], 'diverted')
+            self.assertNotIn('suggestions', report)
+        self.assertEqual(saved['status'], 'scheduled')
+
     def test_lookup_is_scoped_read_only_and_rejects_forged_evidence(self):
         node = Node(self)
         token = node.local_token()

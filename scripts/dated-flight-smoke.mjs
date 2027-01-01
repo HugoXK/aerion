@@ -116,6 +116,7 @@ try {
   await page.getByText('航段已保存。', { exact: true }).waitFor();
   await page.getByRole('link', { name: /核验航段.*1 段可补充/ }).click();
   if (!supplied) {
+    await page.getByText('计划机型 A321 → 实际机型 A21N', { exact: true }).waitFor();
     await page.getByRole('checkbox', { name: /补充.*N117AN/ }).check();
     await copyFile(flightIndex, flightIndex + '.new');
     await rename(flightIndex + '.new', flightIndex);

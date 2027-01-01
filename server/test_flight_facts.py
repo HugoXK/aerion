@@ -338,6 +338,30 @@ class FlightFactsTests(unittest.TestCase):
             for code in ('AA11','AA12'):
                 self.assertEqual(len([m for m in choices if m['flightNumber']==code]),2)
 
+    def test_alternative_code_requires_a_separate_same_day_lookup(self):
+        query = dict(QUERY, flightNumber='CPA 0367')
+        hint = facts.lookup(query, AIRPORTS, alternatives=True)
+        self.assertEqual(hint['matches'], [])
+        self.assertEqual(hint['alternate'], {'flightNumber':'CX367', 'routes':[{'from':'PVG','to':'HKG'}]})
+        self.assertNotIn('alternate', facts.lookup(QUERY, AIRPORTS, alternatives=True))
+        self.assertNotIn('alternate', facts.lookup(dict(query, date='2025-04-30'), AIRPORTS, alternatives=True))
+        saved = dict(query, id='saved', **{'from':'PVG','to':'HKG'})
+        self.assertNotIn('alternate', facts.review(saved, AIRPORTS))
+        result = facts.review(saved, AIRPORTS, interactive=True)
+        self.assertEqual(result['alternate'], hint['alternate'])
+        self.assertEqual(result['review']['outcome'], 'unverified')
+        self.assertNotIn('suggestions', result['review'])
+
+    def test_reverse_code_and_ambiguous_catalogue_pairs(self):
+        pairs = facts.paired_codes([{'code':'CX','icao':'CPA'}, {'code':'CX','icao':'ABC'},
+                                    {'code':'ZZ','icao':'ABC'}, {'code':'U2','icao':'EZY'},
+                                    {'code':'AA','icao':None}])
+        self.assertEqual(pairs, {'U2':'EZY','EZY':'U2'})
+        with patch.object(facts, 'airline_pairs', return_value=pairs):
+            self.assertEqual(facts.alternate_number('U2123'), 'EZY123')
+            self.assertEqual(facts.alternate_number('EZY123'), 'U2123')
+            self.assertIsNone(facts.alternate_number('CPA367'))
+
     def test_interactive_miss_offers_only_adjacent_dates_without_equipment(self):
         query = dict(QUERY, date='2025-04-30')
         hint = facts.lookup(query,AIRPORTS,alternatives=True)

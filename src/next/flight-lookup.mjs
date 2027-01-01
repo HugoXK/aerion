@@ -180,6 +180,21 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
     } else {
       line(say('未查到匹配航班，请核对航班号和出发地当地日期。', 'Check the flight number and local departure date.'));
     }
+    if (editable && data.alternate) {
+      const { flightNumber, routes } = data.alternate;
+      const compatible = routes.filter(route => ['from', 'to'].every(key =>
+        !input(key).value || normalize(input(key).value) === route[key]));
+      if (compatible.length) {
+        line(say('同一航司的另一种代码有当天记录，请核对航线。',
+          'Another airline code has records for this date. Check the route.'));
+        action(say('改查航班 ', 'Look up ') + flightNumber + ' · ' +
+          compatible.map(route => route.from + ' → ' + route.to).join(' / '), () => {
+          if (!valid(id)) return;
+          number.value = flightNumber;
+          number.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+    }
     if (!leg && editable) {
       if (hasRoute() && data.dateAvailable !== false && data.status !== 'unavailable')
         action(say('按机场和日期查找航班', 'Find flights by route and date'), () => searchRoute());

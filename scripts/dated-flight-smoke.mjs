@@ -13,11 +13,11 @@ try {
   const flightIndex = supplied || join(dir, 'daily.db');
   if (!supplied) {
     const csv = join(dir, 'flights.csv');
-    await writeFile(csv, 'date,flightNumber,from,to,operation,departureTime,arrivalTime,registration,aircraftPlanned,aircraftActual\n' +
+    await writeFile(csv, 'date,flightNumber,from,to,operation,departureTime,arrivalTime,registration,aircraftPlanned,aircraftActual,departureZone,arrivalZone\n' +
       '2025-05-01,AA30,JFK,LAX,operated,06:00,09:20,N117AN,A321,A21N\n' +
       '2025-05-01,AA30,JFK,LAX,scheduled,09:00,12:20,,B789,\n' +
       '2025-05-01,AA30,JFK,LAX,cancelled,11:00,14:20,,B789,\n' +
-      '2025-05-01,AA1,JFK,LAX,scheduled,07:00,10:20,,A321,\n' +
+      '2025-05-01,AA1,JFK,LAX,scheduled,07:00,10:20,,A321,,America/New_York,America/Los_Angeles\n' +
       '2025-05-01,AA1,JFK,LAX,operated,07:00,10:20,N117AN,,A21N\n' +
       '2025-05-02,AA10,JFK,LAX,operated,07:00,10:20,N117AN,A321,A21N\n' +
       '2025-05-02,AA10,LAX,SFO,operated,11:00,12:20,N117AN,A321,A21N\n');
@@ -81,6 +81,7 @@ try {
   await dialog.getByText(/已补齐空白项/).waitFor();
   for (const [key, value] of Object.entries({ from: 'JFK', to: 'LAX', registration: 'N117AN',
     departureTime: '07:00', arrivalTime: '10:20', status: 'unknown',
+    departureZone: supplied ? '' : 'America/New_York', arrivalZone: supplied ? '' : 'America/Los_Angeles',
     aircraftPlanned: supplied ? '' : 'A321', aircraftActual: supplied ? '' : 'A21N' })) {
     assert.equal(await field(key).inputValue(), value, key);
   }
@@ -141,6 +142,12 @@ try {
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByRole('button', { name: '添加航班', exact: true }).first().click();
     await field('date').fill('2025-05-02');
+    await field('from').fill('JFK');
+    assert.equal(await field('departureZone').inputValue(), '');
+    await dialog.getByRole('button', {name: /沿用个人记录的时区.*JFK/}).click();
+    assert.equal(await field('departureZone').inputValue(), 'America/New_York');
+    await field('from').fill('SFO');
+    assert.equal(await field('departureZone').inputValue(), '');
     await field('flightNumber').fill('AA999');
     await field('from').fill('JFK');
     await field('to').fill('LAX');

@@ -102,3 +102,15 @@ test('visible archive refresh skips unchanged lookups and stops on page exit', a
   await tick(300000);
   assert.deepEqual([scans,probes],[2,2]);
 });
+
+test('approved source zones complete a timed calendar leg without changing travel status', async () => {
+  const { calendarEntry } = await import('../src/next/flight-calendar.mjs');
+  const suggestions = { departureZone:'America/New_York',arrivalZone:'America/Los_Angeles',
+    departureTime:'23:00', arrivalTime:'02:00', arrivalDate:'2025-05-02' };
+  const updated = fillReviewed(state,[{...row,suggestions}],airports).state.flights[0];
+  const entry = calendarEntry(updated);
+  assert.equal(entry.start,Date.parse('2025-05-02T03:00Z'));
+  assert.equal(entry.end,Date.parse('2025-05-02T09:00Z'));
+  assert.equal(updated.status,leg.status);
+  assert.equal(updated.experience,leg.experience);
+});

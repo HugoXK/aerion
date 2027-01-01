@@ -919,6 +919,20 @@ on a local node. Open **Flights → Files** to download a verified copy.
 Cancelling keeps the selection on Today. Leaving Today clears it. If a save
 cannot be confirmed, reload and check the selected flight before retrying.
 
+## Scheduled flight alerts
+
+With a writable connection to the node, Aerion checks the first 250
+scheduled flights with numbers in departure-date order, starting two UTC
+calendar days ago to include recent journeys. The check runs while the
+app is visible, every five minutes and on return or reconnection.
+A unique dated route match can show a cancellation, diversion, changed
+schedule or aircraft difference above the current page. Review the saved
+flight before editing. A missing or ambiguous record cannot trigger an
+alert. Notices disappear when a fresh check no longer supports them.
+
+These in-app notices use the installed index. They cannot guarantee live
+coverage or reach a closed browser. Check the whole archive for older trips.
+
 ## Check an archive against dated records
 
 In **Flights → Check flights**, select **Check entire archive**. This reads

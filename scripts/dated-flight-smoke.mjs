@@ -207,6 +207,38 @@ try {
     await page.reload();
     for (const code of ['AA1', 'AA22'])
       await page.locator('#view .row').filter({hasText:new RegExp(code + '(?![0-9])')}).first().waitFor();
+    // A change arrives while the traveller is outside Flights. Exercise a
+    // real node and replacement index, including withdrawal of the alert.
+    const day = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const publish = async operation => {
+      await writeFile(revision, 'date,flightNumber,from,to,operation,departureTime,aircraftPlanned\n' +
+        day + ',AA32,JFK,LAX,' + operation + ',12:00,B789\n');
+      execFileSync('python3', ['server/flight_facts.py', flightIndex + '.new', revision, '--source', 'Operator']);
+      await rename(flightIndex + '.new', flightIndex);
+    };
+    await publish('scheduled');
+    await page.getByRole('button', { name: '添加航班', exact: true }).first().click();
+    await field('date').fill(day);
+    await field('flightNumber').fill('AA32');
+    await dialog.getByText(/已补齐空白项/).waitFor();
+    await field('status').selectOption('scheduled');
+    await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.getByText('航段已保存。', { exact: true }).waitFor();
+    await page.goto(server.url + '/#/settings');
+    const alerts = page.locator('#flight-alerts');
+    await alerts.waitFor({ state: 'attached' });
+    await publish('cancelled');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await alerts.getByText(/AA32.*航班已取消/).waitFor();
+    assert.equal(await alerts.getByRole('link').getAttribute('href'), '#/verify');
+    await alerts.getByRole('button', { name:'核对航班' }).click();
+    assert.equal(await field('flightNumber').inputValue(), 'AA32');
+    assert.equal(await field('status').inputValue(), 'scheduled');
+    await dialog.getByRole('button', { name:'关闭', exact:true }).click();
+    await publish('scheduled');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await alerts.waitFor({ state:'hidden' });
   }
   assert.deepEqual(errors, []);
   console.log('PASS dated lookup, blank-only fill, identity change, traveller intent, saved conflict review');

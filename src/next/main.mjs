@@ -108,6 +108,7 @@ function renderRecovery() {
   if (!info) return;
   const resolution = info.resolution;
   recoveryVisible = true;
+  stopFlightAlerts();
   $('view').hidden = true;
   $('view').setAttribute('aria-busy', 'false');
   $('archive-banner').hidden = true;
@@ -2977,6 +2978,33 @@ function wishPanel(state) {
   return root;
 }
 
+let flightAlerts;
+function stopFlightAlerts() {
+  flightAlerts?.scope.close();
+  flightAlerts = null;
+}
+function syncFlightAlerts() {
+  const state = archive?.state;
+  if (!writable() || recoveryVisible || archive.preview || !nodeRequest || archiveResolution?.stale ||
+      !['workspace', 'local-single-user'].includes(session.mode)) return stopFlightAlerts();
+  if (flightAlerts?.state === state && flightAlerts.request === nodeRequest && flightAlerts.locale === locale) return;
+  stopFlightAlerts();
+  if (!state.flights.some(f => f.status === 'scheduled' && f.flightNumber)) return;
+  const scope = new Scope(), request = nodeRequest;
+  flightAlerts = { scope, state, request, locale };
+  const active = () => !scope.signal.aborted && state === archive?.state && request === nodeRequest && writable();
+  const host = el('aside', undefined, 'archive-banner');
+  host.hidden = true;
+  host.id = 'flight-alerts';
+  host.setAttribute('aria-live', 'polite');
+  view.before(host);
+  scope.add(() => host.remove());
+  import('./flight-alerts.mjs').then(({ watchScheduled }) => {
+    if (active()) watchScheduled({ scope, flights: state.flights, active, request, host, button, link, el,
+      say: (zh, en) => locale === 'en' ? en : zh, edit: leg => flightEditor(leg) });
+  }).catch(() => { if (active()) stopFlightAlerts(); });
+}
+
 function render() {
   if (rendering || recoveryVisible) return;
   rendering = true;
@@ -2996,6 +3024,7 @@ function render() {
     const stale = archiveResolution?.stale === true;
     document.body.dataset.route = archive?.state ? route.name || 'legacy' : 'connect';
     view.replaceChildren();
+    syncFlightAlerts();
     view.setAttribute('aria-busy', String(!!archive?.busy));
     const title = route.name === 'annual' ? ['annual', t('年度回顾'), 'Year in review'] : routes().find((r) => r[0] === route.name);
     $('heading').textContent = title?.[1] || t('页面导航');
@@ -3219,6 +3248,7 @@ function onArchiveChange() {
   const route = getRoute();
   if (!rendering && route.name === 'today' && todayLive && archive?.state) {
     view.setAttribute('aria-busy', String(!!archive.busy));
+    syncFlightAlerts();
     todayLive.refresh(archive.state);
     // The rule that blocks the home disclosure reads the controller, which
     // can change while this page stays as it is.
@@ -3546,6 +3576,7 @@ window.addEventListener('pagehide', () => {
   archive?.invalidate();
   if (researchPlan) researchPlan.reset();
   else research?.invalidate();
+  stopFlightAlerts();
   pageScope.close();
   scope.close();
   view.replaceChildren();

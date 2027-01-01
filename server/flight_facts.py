@@ -484,10 +484,44 @@ class PreparedReviews:
         self.due = now + 5 if self.finished else 0
 
 
+def scheduled_alerts(records, airports, cx, today):
+    """Read a bounded window. Never treat the absence of service as cancellation."""
+    earliest = (today - dt.timedelta(days=2)).isoformat()
+    scheduled = sorted((leg for leg in records if leg.get('status') == 'scheduled'
+                        and leg.get('flightNumber') and leg['date'] >= earliest),
+                       key=lambda leg: (leg['date'], leg.get('departureTime') or ''))
+    notices = []
+    for leg in scheduled[:PAGE]:
+        try:
+            result = lookup({'date': leg['date'], 'flightNumber': leg['flightNumber']}, airports, cx)
+        except ValueError:
+            continue
+        same = [m for m in result['matches'] if m['from'] == leg['from'] and m['to'] == leg['to']]
+        if len(same) != 1:
+            continue
+        fact = same[0]
+        alert = {'id': leg['id'], 'revision': leg.get('revision'), 'source': fact['source']}
+        if fact['operation'] in ('cancelled', 'diverted'):
+            alert['disruption'] = fact['operation']
+        else:
+            changes = {key: fact[key] for key in ('departureTime', 'arrivalTime', 'arrivalDate', 'aircraftPlanned')
+                       if leg.get(key) and fact.get(key) and leg[key] != fact[key]}
+            if (fact.get('aircraftActual') and leg.get('aircraftPlanned') and
+                    leg['aircraftPlanned'] != fact['aircraftActual'] and leg.get('aircraftActual') != fact['aircraftActual']):
+                changes['aircraftActual'] = fact['aircraftActual']
+            if not changes:
+                continue
+            alert['changes'] = changes
+        notices.append(alert)
+    notices.sort(key=lambda notice: 'disruption' not in notice)
+    return {'alerts': notices, 'limited': len(scheduled) > PAGE}
+
+
 def review_page(snapshot, query, airports, prepared=None):
     """Review an ordered slice of one workspace. Never trust client flight values."""
     probe = isinstance(query, dict) and set(query) == {'probe'} and query['probe'] is True
-    if not probe and (not isinstance(query, dict) or not set(query) <= {'offset', 'revision', 'index'}):
+    alerts = isinstance(query, dict) and set(query) == {'alerts'} and query['alerts'] is True
+    if not probe and not alerts and (not isinstance(query, dict) or not set(query) <= {'offset', 'revision', 'index'}):
         raise ValueError('invalid review query')
     offset = query.get('offset', 0)
     records = snapshot['state']['flights']
@@ -505,6 +539,13 @@ def review_page(snapshot, query, airports, prepared=None):
             return {'status': 'stale'}
         index = index_version(stat)
         revision = snapshot['revision']
+        if alerts:
+            with cx:
+                cx.execute('BEGIN')
+                summary = scheduled_alerts(records, airports, cx, dt.datetime.now(dt.timezone.utc).date())
+            if index_version(os.stat(path)) != index:
+                return {'status': 'stale'}
+            return {'status': 'ok', 'revision': revision, 'index': index, **summary}
         if probe:
             return {'status': 'ok', 'revision': revision, 'index': index, 'total': len(records)}
         if offset and (query.get('revision') != revision or query.get('index') != index):

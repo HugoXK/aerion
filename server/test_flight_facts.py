@@ -90,6 +90,35 @@ class FlightFactsTests(unittest.TestCase):
         with patch.dict(os.environ,AERION_FLIGHT_INDEX=''):
             self.assertEqual(facts.lookup(QUERY,AIRPORTS)['status'],'unavailable')
 
+    def test_scheduled_notices_are_bounded_private_and_require_a_unique_route(self):
+        base = {**QUERY, 'from':'PVG','to':'HKG','revision':1,'status':'scheduled',
+                'aircraftPlanned':'A321','note':'secret','seat':'1A'}
+        rows = [dict(base,id='swap'), dict(base,id='cancel',date='2025-05-02'),
+                dict(base,id='other',to='JFK'), dict(base,id='past',status='flown'),
+                dict(base,id='invalid',flightNumber='?')]
+        with facts.open_index(self.output) as cx:
+            alerts = facts.scheduled_alerts(rows, AIRPORTS, cx, facts.day('2025-05-03'))
+            self.assertEqual(alerts['alerts'], [
+                {'id':'cancel','revision':1,'source':'Operator','disruption':'cancelled'},
+                {'id':'swap','revision':1,'source':'Operator','changes':{'aircraftPlanned':'A359','aircraftActual':'B77W'}}])
+            self.assertFalse(alerts['limited'])
+            self.assertFalse(facts.scheduled_alerts(rows, AIRPORTS, cx, facts.day('2025-05-05'))['alerts'])
+            self.assertTrue(facts.scheduled_alerts([rows[-1]]*251, AIRPORTS, cx, facts.day('2025-05-01'))['limited'])
+            match = {'from':'PVG','to':'HKG','operation':'scheduled','source':'Timetable','departureTime':'10:10'}
+            with patch.object(facts, 'lookup', return_value={'matches':[match,match]}):
+                self.assertFalse(facts.scheduled_alerts(rows, AIRPORTS, cx, facts.day('2025-05-01'))['alerts'])
+            with patch.object(facts, 'lookup', return_value={'matches':[match]}):
+                result = facts.scheduled_alerts([dict(base,id='time',departureTime='10:00'),rows[0]], AIRPORTS,
+                                               cx, facts.day('2025-05-01'))
+                self.assertEqual([a['changes'] for a in result['alerts']], [{'departureTime':'10:10'}])
+        snapshot = {'revision':7,'state':{'flights':[]}}
+        page = facts.review_page(snapshot, {'alerts':True}, AIRPORTS)
+        self.assertEqual(page['alerts'], [])
+        self.assertNotIn('reports', page)
+        for bad in [{'alerts':1},{'alerts':False},{'alerts':True,'offset':0},{'alerts':True,'id':'other'}]:
+            with self.assertRaises(ValueError):
+                facts.review_page(snapshot,bad,AIRPORTS)
+
     def test_archive_review_is_paged_snapshot_bound_and_read_only(self):
         leg = {**QUERY, 'from':'PVG', 'to':'HKG', 'revision':2, 'aircraftActual':'A359'}
         records = [dict(leg, id=str(i)) for i in range(250)] + [{'id':'last','revision':1}]

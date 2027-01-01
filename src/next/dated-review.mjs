@@ -348,7 +348,7 @@ export function mountDatedReview(host, options) {
               summary.textContent = say('请先保存或取消已勾选的补充项。', 'Save or clear the selected details first.');
               return;
             }
-            if (!confirm([say('更新这一段的计划？', 'Update this flight’s schedule?'), leg.date + ' ' + leg.flightNumber,
+            if (!confirm([say('更新这一段的计划？', 'Update the schedule for this flight?'), leg.date + ' ' + leg.flightNumber,
               ...comparison, row.source].join('\n'))) return;
             controls.inert = list.inert = run.disabled = true;
             let writing = false;

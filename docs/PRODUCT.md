@@ -686,9 +686,9 @@ invalid reports without a usable AgentResult cannot support comparison.
 
 A criteria match can rest on geography alone, so the research report
 grades what is actually known about each airport pair separately from
-whether the airport satisfies the constraints. Every candidate carries a
-versioned `availability` assessment beside its eligibility. Its level is
-one of, strongest first:
+whether the airport satisfies the constraints. Every in-range candidate
+carries a versioned `availability` assessment beside its eligibility; a
+near-miss candidate does not. Its level is one of, strongest first:
 
 | Level | Meaning |
 |---|---|

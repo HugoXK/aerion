@@ -12,7 +12,7 @@ function dataUrl(file) {
   });
 }
 
-export function openInbox({ archive, airports, request, model, signal, say, status, initial = '', files = [] }) {
+export function openInbox({ archive, airports, request, model, signal, say, status, initial = '', files = [], recognized = null }) {
   if (signal.aborted || archive.busy || archive.preview || !archive.canWrite()) return;
   const epoch = archive.epoch;
   const make = (tag, text = '') => {
@@ -26,7 +26,7 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     b.onclick = run;
     return b;
   };
-  const title = say('批量导入行程', 'Import itineraries');
+  const title = recognized ? say('核对识别航段', 'Review recognized flights') : say('批量导入行程', 'Import itineraries');
   const dialog = make('dialog');
   dialog.className = 'leg-editor travel-inbox';
   dialog.setAttribute('aria-label', title);
@@ -119,6 +119,7 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     });
     save.textContent = say('保存所选航段', 'Save selected flights') + ' (' + count + ')';
     save.disabled = saving || running || !count || invalid;
+    if (recognized) return;
     for (const entry of entries) {
       entry.retry.hidden = !entry.failed;
       entry.retry.disabled = running;
@@ -160,6 +161,7 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     block.append(note, row.combine, row.compare);
     entry.section.append(block);
     update();
+    return row;
   }
   function showText(entry, value) {
     const text = make('textarea');
@@ -294,28 +296,58 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     dialog.remove();
   }
   function close() {
-    if (!saving && (!entries.length || confirm(say('关闭并清除本批内容？', 'Discard this batch?')))) clear();
+    if (!saving && (!entries.length || confirm(recognized ? say('放弃本次修改并返回识别结果？', 'Discard edits and return to suggestions?') : say('关闭并清除本批内容？', 'Discard this batch?')))) clear();
   }
   form.onsubmit = async event => {
     event.preventDefault();
     if (!live() || running || saving || save.disabled) return;
-    const selected = rows().filter(row => row.checked).map(row => ({
+    const checked = rows().filter(row => row.checked);
+    const selected = checked.map(row => ({
       checked: true, values: { ...row.values },
       review: row.review && { pair: row.review.pair, choices: { ...row.review.choices } },
     }));
-    if (!confirm(say('保存所选航段并清除本批其余内容？', 'Save selected flights and discard the rest of this batch?'))) return;
+    const originals = checked.map(row => row.original);
+    if (recognized && !recognized.current()) {
+      message.textContent = say('识别内容已变化，请重新打开。','Suggestions changed. Reopen the review.');
+      return;
+    }
+    if (!confirm(recognized
+      ? say('保存勾选的航段？未选航段保留原识别结果，本次修改将丢弃。', 'Save selected flights? Unselected suggestions keep their original values without edits.')
+      : say('保存所选航段并清除本批其余内容？', 'Save selected flights and discard the rest of this batch?'))) return;
     saving = true;
     save.disabled = true;
+    let result;
+    form.inert = true;
     try {
-      const result = await archive.saveTickets(selected, epoch);
-      status(say('已新增 ' + result.created + ' 段，更新 ' + result.updated + ' 段。',
-        'Added ' + result.created + ' flights, updated ' + result.updated + '.'));
+      result = await archive.saveTickets(selected, epoch);
     } catch {
+      if (!closed) clear();
       status(say('无法确认保存结果，请刷新档案核对后再试。', 'Save unconfirmed. Reload and check before retrying.'), true);
+      return;
     }
+    if (!closed) clear();
+    status(say('已新增 ' + result.created + ' 段，更新 ' + result.updated + ' 段。',
+      'Added ' + result.created + ' flights, updated ' + result.updated + '.'));
+    recognized?.saved(originals);
   };
   function accept(batch) {
     if (!running && live()) for (const file of batch) add(file);
+  }
+  dialog.oncancel = event => { event.preventDefault(); close(); };
+  signal.addEventListener('abort', clear, { once: true });
+  if (recognized) {
+    const entry = { rows:[], section:make('section'), processed:true };
+    entries.push(entry);
+    list.append(entry.section);
+    tools.append(save, action(say('关闭','Close'), close));
+    form.append(make('h2',title),make('p',say('请核对后勾选要保存的航段。未选航段保留原识别结果。',
+      'Review and select flights to save. Unselected suggestions keep their original values.')),list,message,tools);
+    for (const leg of recognized.legs)
+      addRow(entry,leg,recognized.omitted?.get(leg)).original = leg;
+    dialog.append(form);
+    document.body.append(dialog);
+    dialog.showModal();
+    return;
   }
   dialog.onpaste = event => {
     if (event.clipboardData.files.length) { event.preventDefault(); accept(event.clipboardData.files); }
@@ -323,8 +355,6 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
   dialog.ondragover = event => event.preventDefault();
   dialog.ondrop = event => { event.preventDefault(); accept(event.dataTransfer.files); };
   picker.onchange = () => { accept(picker.files); picker.value = ''; };
-  dialog.oncancel = event => { event.preventDefault(); close(); };
-  signal.addEventListener('abort', clear, { once: true });
   tools.append(read, halt, save, action(say('关闭', 'Close'), close));
   form.append(make('h2', title), make('p', say(
     '选择或拖入邮件、网页、文本、PDF 或图片，也可粘贴截图。读取时，邮件和网页整份发送至工作区节点。核对正文后再次识别。图片和 PDF 直接交给节点模型。仅保存勾选的航段。',

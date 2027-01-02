@@ -11,7 +11,10 @@ const model = createServer(async (request, response) => {
   requests.push(JSON.parse(body).messages[1].content);
   const legs = [{ from: 'PVG', to: 'HKG', flightNumber: 'CX367', date: '2025-05-01', status: 'flown' }];
   if (typeof requests.at(-1) === 'string') {
-    if (requests.at(-1).includes('CX368')) {
+    if (requests.at(-1).includes('CX880')) {
+      legs[0] = { date:'2090-06-01', from:'HKG', to:'LAX', flightNumber:'CX880' };
+      legs.push({ date:'2090-06-10', from:'LAX', to:'HKG', flightNumber:'CX881' });
+    } else if (requests.at(-1).includes('CX368')) {
       legs[0] = { date: '2025-05-02', from: 'HKG', to: 'PVG', flightNumber: 'CX368', cabin: 'J' };
     } else Object.assign(legs[0], { seat: '22A', cabin: 'W' });
     legs.push({ flightNumber: 'invalid' });
@@ -250,6 +253,25 @@ try {
   await timeline.locator('summary').click();
   await timeline.getByText(/CX369/).waitFor();
   await timeline.getByRole('button',{name:'关闭',exact:true}).click();
+  await page.goto(node.url + '/#/capture');
+  const beforeBatch = requests.length;
+  await page.locator('#view textarea').first().fill('2090-06-01 HKG LAX CX880\n2090-06-10 LAX HKG CX881');
+  await fill.click();
+  const together = page.getByRole('button',{name:'一起核对这些航段'});
+  await together.click();
+  assert.equal(await inbox.locator('fieldset').count(),2);
+  assert.equal(await inbox.locator('input[type=file]').count(),0);
+  assert.ok(!(await choices.first().isChecked()));
+  page.once('dialog', d => d.accept());
+  await inbox.getByRole('button',{name:'关闭',exact:true}).click();
+  await together.click();
+  await choices.first().check();
+  page.once('dialog', d => d.accept());
+  await inbox.getByRole('button',{name:/保存所选航段/}).click();
+  await inbox.waitFor({state:'detached'});
+  await page.getByRole('button',{name:/核对并填写.*CX881/}).waitFor();
+  await page.getByRole('button',{name:/核对并填写.*CX880/}).waitFor({state:'detached'});
+  assert.equal(requests.length, beforeBatch + 1);
   await page.goto(node.url + '/#/bad%2Fhash');
   await page.getByText('未找到页面').waitFor();
   assert.deepEqual(errors, []);

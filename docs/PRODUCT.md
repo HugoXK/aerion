@@ -887,6 +887,15 @@ and nothing is handed over by a click with a modifier key, by a draft that
 is saved or being saved, by a blocked disclosure, or by an automatic
 navigation. The Capture panel itself offers only the Open approvals link.
 
+### Review several recognized flights
+
+When recognition returns multiple flights on Today or Capture, choose
+**Review flights together**. The batch opens with those suggestions and
+their missing-field notices. No second upload or model request is needed.
+Nothing is selected by default. Review conflicts and select the flights
+to save in one write. Unselected suggestions keep their original values
+for this visit. Closing the batch discards edits made inside it.
+
 ### Review cabin suggestions
 
 When two tickets have the same dated flight number and airport pair,

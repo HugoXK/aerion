@@ -4,7 +4,7 @@ import { blank, flight, restore } from '../src/core.mjs';
 import { StateStore } from '../src/storage.mjs';
 import { ArchiveWriteBoundary } from '../src/archive-write.mjs';
 import { exportDevice, stageFiles } from '../src/next/device-files.mjs';
-import { reviewZip, openTable, reviewBackup, previousCopy } from '../src/next/archive-tools.mjs';
+import { historyTemplate, reviewZip, openTable, reviewBackup, previousCopy } from '../src/next/archive-tools.mjs';
 import { ArchiveController } from '../src/next/controller.mjs';
 import { createDomain } from '../src/next/production-domain.mjs';
 
@@ -15,6 +15,18 @@ const row = '2025-01-01,PVG,HKG,CX123,CX,scheduled';
 const original = () => ({ ...blank(), flights: [flight({
   date: '2025-01-01', from: 'PVG', to: 'HKG', flightNumber: 'CX123', operatingCarrier: 'CX', status: 'scheduled',
 }, airports)] });
+
+test('history template round trips with only required columns populated', () => {
+  const template = historyTemplate();
+  const headers = template.trim().split(',');
+  assert.deepEqual(headers.slice(0, 3), ['date', 'from', 'to']);
+  assert.ok(!headers.includes('status') && !headers.includes('id'));
+  const table = openTable(bytes(template + '2025-01-01,PVG,HKG' + ','.repeat(headers.length - 3)));
+  assert.deepEqual(Object.keys(table.mapping).sort(), headers.sort());
+  const review = table.review(blank(), airports, table.mapping);
+  assert.equal(review.added, 1);
+  assert.equal(review.pendingUnknown, 1);
+});
 
 async function fixture(state = blank(), local = true) {
   const records = new Map([['archive', JSON.stringify(state)]]);

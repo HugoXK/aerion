@@ -55,8 +55,15 @@ async function archiveImportJourney(browser, url) {
       if (request.resourceType() === 'document') documents.push(new URL(request.url()).pathname);
     });
     await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
-    await page.goto(url + '/next.html#/flights');
+    await page.goto(url + '/next.html#/today');
     const dialog = page.locator('dialog.archive-tools');
+    const history = page.getByRole('button', { name: 'Import history' });
+    await history.click();
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Download blank CSV template' }).click();
+    assert.match(await readFile(await (await download).path(), 'utf8'), /^\uFEFFdate,from,to,/);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await page.locator('#nav a[href="#/flights"]').click();
     const open = page.getByRole('button', { name: 'Import or restore' });
     const upload = (name, mimeType, data) => dialog.locator('input[type=file]').setInputFiles({
       name, mimeType, buffer: Buffer.from(data),

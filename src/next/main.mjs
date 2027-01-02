@@ -1167,7 +1167,13 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
     } catch (error) { if (current()) draftError(error); }
     finally { form.inert = false; }
   };
-  const commit = async action => {
+  const review = el('section', undefined, 'duplicate-review');
+  review.tabIndex = -1;
+  review.hidden = true;
+  form.addEventListener('input', event => {
+    if (!review.contains(event.target)) review.hidden = true;
+  });
+  const commit = async (action, selection = null) => {
     if (draftOnly || form.inert) return;
     if (!leg && mode !== 'static' && !navigator.onLine) {
       problem.textContent = mode === 'workspace'
@@ -1178,22 +1184,40 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
     const fields = values();
     if (fields.flightNumber) fields.flightNumber = fields.flightNumber.trim().replace(/ +/g, '').toUpperCase();
     if (action === 'delete' && !confirm(say('删除此航段？', 'Delete this flight? ') + title.textContent + ' · ' + leg.date)) return;
-    if (action !== 'delete' && ['flown', 'diverted'].includes(fields.status) && fields.status !== leg?.status &&
-        !confirm(say('确认本人乘坐了这个航段？', 'Confirm you travelled on this flight?'))) return;
+    const snapshot = JSON.stringify(values());
+    form.inert = true;
     try {
       let inbox;
-      if (draft) {
-        const { draftInbox, existingLeg } = await import('./flight-drafts.mjs');
-        inbox = draftInbox(mode, owner);
-        const rows = await inbox.list();
-        if (!current()) return;
-        if (!rows.some(row => row.id === draft.id && row.version === draft.version)) return draftError(Error('stale'));
-        if (existingLeg(fields, owner.state.flights)) {
-          problem.textContent = say('档案已有相同航段，请核对原记录。', 'This flight is already in the archive. Check the original.');
+      let command = { action, id: leg?.id, revision: leg?.revision, fields };
+      if (action === 'create') {
+        const { draftInbox, duplicateReview, showDuplicate } = await import('./flight-drafts.mjs');
+        if (draft) {
+          inbox = draftInbox(mode, owner);
+          const rows = await inbox.list();
+          if (!rows.some(row => row.id === draft.id && row.version === draft.version)) return draftError(Error('stale'));
+        }
+        if (!current() || snapshot !== JSON.stringify(values()) || (selection && snapshot !== selection.snapshot)) {
+          problem.textContent = say('内容已变化，请重新核对。', 'Details changed. Review again.');
+          review.hidden = true;
           return;
         }
+        const match = duplicateReview(fields, owner.state.flights);
+        if (selection) {
+          const { original, patch } = selection;
+          if (review.hidden || match?.original?.id !== original.id || match.original.revision !== original.revision ||
+              !Object.keys(patch).length || !Object.keys(patch).every(k => match.changes.includes(k) && fields[k] === patch[k]))
+            throw Object.assign(Error(), { code: 'stale_flight' });
+          command = { action: 'edit', id: original.id, revision: original.revision, fields: patch };
+        } else if (match) {
+          form.inert = false;
+          problem.textContent = '';
+          return showDuplicate({ host: review, review: match, controls, fields, say, el, button, draft,
+            apply: choice => commit('create', { ...choice, snapshot }) });
+        }
       }
-      await owner.changeFlight({ action, id: leg?.id, revision: leg?.revision, fields }, epoch);
+      if (!selection && action !== 'delete' && ['flown', 'diverted'].includes(fields.status) && fields.status !== leg?.status &&
+          !confirm(say('确认本人乘坐了这个航段？', 'Confirm you travelled on this flight?'))) return;
+      await owner.changeFlight(command, epoch);
       if (inbox) {
         try { await inbox.remove(draft); }
         catch {
@@ -1205,6 +1229,7 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
       if (dialog.isConnected) dialog.close();
       status(action === 'delete' ? say('航段已删除。', 'Flight deleted.') : say('航段已保存。', 'Flight saved.'));
     } catch (error) {
+      form.inert = false;
       const messages = {
         duplicate_flight: say('已有相同航段，请编辑原记录。', 'This flight already exists. Edit the original record.'),
         attached_flight: say('请先从航班列表中移除关联附件。', 'Remove linked files from the flight list before deleting.'),
@@ -1219,7 +1244,7 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
         control.oninput = () => { control.setCustomValidity(''); problem.textContent = ''; };
         control.reportValidity();
       }
-    }
+    } finally { form.inert = false; }
   };
   form.onsubmit = event => {
     event.preventDefault();
@@ -1240,7 +1265,7 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
   } else if (archive.preview) form.append(el('p', say('请先完成行程复核。', 'Finish your itinerary review first.')));
   if (leg) form.append(el('small', isConfirmed(leg) ? say('档案已确认乘坐', 'Confirmed in archive')
     : say('档案未确认乘坐', 'Unconfirmed in archive'), 'muted'));
-  form.append(problem, actions);
+  form.append(review, problem, actions);
   dialog.append(title, form);
   view.append(dialog);
   dialog.showModal();

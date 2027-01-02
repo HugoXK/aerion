@@ -937,6 +937,11 @@ In a shared workspace, **Keep in tab** keeps a draft only in the current
 session's memory. Reloading or closing the tab loses it. No shared draft
 goes to browser storage.
 
+When adding an existing flight, review each proposed change and select only
+the details to update. Flight identity and status stay intact. If multiple
+records match, check the list before editing. A successful update removes
+the resumed draft, including changes left unchecked.
+
 Resume a draft in Flights. Check the fields and save explicitly. The app
 checks for an existing leg and removes the reviewed draft only after a
 successful save. Reconnection never submits drafts. A claimed past trip

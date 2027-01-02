@@ -1079,3 +1079,6 @@ a.row-link { display: inline-block; border: 1px solid var(--line); border-radius
 
 .dated-flight { grid-column: 1 / -1; padding: .7rem; border-left: 2px solid var(--gold); overflow-wrap: anywhere; }
 .dated-flight p { margin: .2rem 0; font-size: .9rem; }
+.duplicate-review { padding: 12px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+.leg-editor .duplicate-review label { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.leg-editor .duplicate-review input { flex: 0 0 20px; width: 20px; }

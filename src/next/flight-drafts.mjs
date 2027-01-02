@@ -22,10 +22,14 @@ function identity(value = '') {
   return value.toUpperCase().replace(/\s/g, '').replace(/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])0+(?=\d)/, '$1');
 }
 
+function matchesFlight(fields) {
+  const from = identity(fields.from), to = identity(fields.to), number = identity(fields.flightNumber);
+  return leg => leg.date === fields.date && leg.from === from && leg.to === to &&
+    identity(leg.flightNumber) === number;
+}
+
 export function existingLeg(fields, flights) {
-  return fields.date && fields.from && fields.to && fields.flightNumber && flights.find(leg =>
-    leg.date === fields.date && leg.from === identity(fields.from) && leg.to === identity(fields.to) &&
-    identity(leg.flightNumber) === identity(fields.flightNumber));
+  if (fields.date && fields.from && fields.to) return flights.find(matchesFlight(fields));
 }
 
 function device(store, action, before, next) {
@@ -127,4 +131,56 @@ export function mountDrafts(host, { mode, archive, say, button, el, open, scope 
   scope.listen(window, 'aerion-drafts', refresh);
   scope.listen(window, 'focus', refresh);
   refresh();
+}
+
+// A number without its zero padding can refer to more than one saved row.
+// Never pick a winner by archive order, or transfer identity or travel facts.
+export function duplicateReview(fields, flights) {
+  if (!fields.date || !fields.from || !fields.to) return;
+  const matches = flights.filter(matchesFlight(fields));
+  if (!matches.length) return;
+  if (matches.length > 1) return { ambiguous: true };
+  const original = matches[0];
+  const changes = EDIT_FIELDS.filter(key =>
+    !['date','from','to','flightNumber','marketingCarrier','status'].includes(key) &&
+    fields[key]?.trim() && fields[key] !== original[key]);
+  return { original, changes };
+}
+
+export function showDuplicate({ host, review, controls, fields, say, el, button, apply, draft }) {
+  host.replaceChildren();
+  if (review.ambiguous) {
+    host.textContent = say('有多条相似记录，请在飞行档案中核对。', 'Multiple possible matches. Check Flights before editing.');
+  } else {
+    const { original, changes } = review;
+    host.append(el('strong', say('已有航段', 'Existing flight') + ' · ' +
+      [original.date, original.flightNumber, original.from + ' → ' + original.to].filter(Boolean).join(' · ')));
+    host.append(el('p', changes.length
+      ? say('勾选要更新的项目。航班标识和乘坐状态保持不变。', 'Select changes to apply. Flight identity and travel status stay unchanged.')
+      : say('没有可补充的详情。请在飞行档案中编辑原记录。', 'No details to add. Edit the original in Flights.')));
+    const patch = {};
+    const save = button(say('更新所选项目', 'Apply selected changes'), () => apply({ original, patch: { ...patch } }));
+    save.disabled = true;
+    for (const key of changes) {
+      const control = controls.get(key);
+      const label = el('label');
+      const check = el('input');
+      check.type = 'checkbox';
+      check.onchange = () => {
+        if (check.checked) patch[key] = fields[key];
+        else delete patch[key];
+        save.disabled = !Object.keys(patch).length;
+      };
+      const display = value => [...(control.options || [])].find(o => o.value === value)?.text || value || say('未填写', 'Empty');
+      label.append(check, el('span', control.closest('label').firstChild.textContent + ' · ' +
+        display(original[key]) + ' → ' + display(fields[key])));
+      host.append(label);
+    }
+    if (changes.length) {
+      if (draft) host.append(el('small', say('更新后将移除此草稿。', 'Updating removes this draft.')));
+      host.append(save);
+    }
+  }
+  host.hidden = false;
+  host.focus();
 }

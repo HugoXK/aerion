@@ -217,6 +217,32 @@ async function nativeLedgerJourney(browser, url) {
     // survives a reload, offers no write control even in this writable
     // session, and Back from it returns to the list with the typed search.
     const legId = await page.evaluate(() => JSON.parse(localStorage.getItem('aerion.v1')).flights[0].id);
+    await page.getByRole('button', { name: 'Add flight' }).click();
+    await dialog.locator('.flight-extras summary').click();
+    for (const [name, value] of Object.entries({
+      date: '2025-01-01', from: 'PVG', to: 'HKG', flightNumber: 'CX0123', seat: '9B', note: 'window view',
+    })) await field(name).fill(value);
+    await save.click();
+    const review = dialog.locator('.duplicate-review');
+    const apply = review.getByRole('button', { name:'Apply selected changes' });
+    await apply.waitFor();
+    assert.ok(await apply.isDisabled());
+    await review.getByLabel(/Seat/).check();
+    await field('note').fill('updated view');
+    assert.ok(await review.isHidden());
+    await save.click();
+    await review.getByLabel(/Private note/).check();
+    assert.equal(await review.getByLabel(/Seat/).isChecked(), false);
+    await apply.click();
+    await dialog.waitFor({state:'detached'});
+    await page.reload();
+    await edit.waitFor();
+    const records = await page.evaluate(() => JSON.parse(localStorage.getItem('aerion.v1')).flights);
+    assert.equal(records.length, 1);
+    assert.equal(records[0].id, legId);
+    assert.equal(records[0].seat, '2A');
+    assert.equal(records[0].status, 'scheduled');
+    assert.equal(records[0].note, 'updated view');
     const detailLink = '#/flights/' + encodeURIComponent(legId);
     const detail = page.locator('#view .flight-detail');
     await page.goto(url + '/next.html' + detailLink);

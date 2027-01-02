@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { draftFields, draftInbox, existingLeg } from '../src/next/flight-drafts.mjs';
+import { draftFields, draftInbox, existingLeg, duplicateReview } from '../src/next/flight-drafts.mjs';
 
 test('a partial draft keeps editor values but never supplies identity, evidence or confirmed travel', () => {
   assert.deepEqual(draftFields({flightNumber:'AA1',seat:'4A',id:'forged',experience:'evidenced',status:'flown'}),
@@ -28,4 +28,15 @@ test('draft review catches padded duplicate numbers without blocking other segme
   assert.equal(existingLeg({...leg,flightNumber:'cx 0367'},[leg]),leg);
   assert.equal(existingLeg({...leg,to:'JFK'},[leg]),undefined);
   assert.equal(existingLeg({...leg,date:'2026-01-02'},[leg]),undefined);
+});
+
+test('duplicate review excludes identity and facts and never picks between matches', () => {
+  const original = { id:'a', date:'2026-01-01', from:'PVG', to:'HKG', flightNumber:'CX367', seat:'3A', status:'scheduled' };
+  const incoming = {...original, flightNumber:'cx 0367', seat:'3C', status:'flown', marketingCarrier:'CX',
+    note:'   ', experience:'confirmed', revision:'12', registration:'N12345'};
+  assert.deepEqual(duplicateReview(incoming,[original]), {original,changes:['seat','registration']});
+  assert.deepEqual(duplicateReview(incoming,[original,{...original,id:'b'}]), {ambiguous:true});
+  assert.equal(duplicateReview({...incoming,to:'CAN'},[original]),undefined);
+  assert.equal(duplicateReview({...incoming,flightNumber:''},[original]),undefined);
+  assert.equal(duplicateReview({...incoming,flightNumber:''},[{...original,flightNumber:''}]).original.id,'a');
 });

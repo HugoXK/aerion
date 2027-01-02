@@ -203,6 +203,24 @@ function mapStatus(value) {
   return STATUS_ALIASES[text.toLowerCase()] || text;
 }
 
+// Spreadsheet display formatting is variable. Accept explicit year-first
+// dates and local clocks only. Calendar validity stays with the schema.
+function sheetValue(field, value) {
+  if (typeof value !== 'string') return value;
+  if (field === 'date' || field === 'arrivalDate') {
+    const text = value.normalize('NFKC').trim();
+    const date = /^(\d{4})([-./])(\d{1,2})\2(\d{1,2})$/.exec(text);
+    const cn = /^(\d{4})年(\d{1,2})月(\d{1,2})日$/.exec(text);
+    const parts = date ? [date[1], date[3], date[4]] : cn?.slice(1);
+    if (parts) return parts.map(part => part.padStart(2, '0')).join('-');
+  }
+  if (field === 'departureTime' || field === 'arrivalTime') {
+    const clock = /^(\d{1,2}):(\d{2})(?::00)?$/.exec(value.normalize('NFKC').trim());
+    if (clock) return clock[1].padStart(2, '0') + ':' + clock[2];
+  }
+  return value;
+}
+
 export function mapImportRow(row, mapping, adapterId) {
   const mapped = {};
   for (const field of FIELDS) {
@@ -210,7 +228,11 @@ export function mapImportRow(row, mapping, adapterId) {
     if (header === undefined || row[header] === undefined) continue;
     mapped[field] = field === 'status' ? mapStatus(row[header]) : row[header];
   }
-  return adapterId === 'flighty' ? mapFlighty(mapped, mapping) : mapped;
+  if (adapterId === 'flighty') return mapFlighty(mapped, mapping);
+  for (const field of ['date', 'arrivalDate', 'departureTime', 'arrivalTime']) {
+    if (Object.hasOwn(mapped, field)) mapped[field] = sheetValue(field, mapped[field]);
+  }
+  return mapped;
 }
 
 export function previewImport(existing, table, airports, options = {}) {

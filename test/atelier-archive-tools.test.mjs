@@ -42,6 +42,42 @@ async function fixture(state = blank(), local = true) {
   return { archive, records, store };
 }
 
+test('spreadsheet paste preserves quoted cells and requires approval without persisting raw clipboard data', async () => {
+  const { archive, records } = await fixture();
+  const text = '日期\t出发机场\t到达机场\t航班号\t备注\tPrivate\r\n' +
+    '2025-01-01\tPVG\tHKG\tCX123\t"window, aisle\nseat"\tignored-secret';
+  const table = openTable(bytes(text), 'utf-8', true);
+  const report = table.review(archive.state, airports, table.mapping);
+  assert.equal(report.proposed, 1);
+  const filed = await archive.commitFile(report, archive.epoch);
+  assert.equal(archive.state.flights.length, 0);
+  assert.equal(archive.state.artifacts[0].origin, 'clipboard.tsv');
+  assert.equal(archive.state.artifacts[0].bytes, bytes(text).length);
+  assert.doesNotMatch(records.get('archive'), /ignored-secret/);
+  await archive.decide(filed.changeSet.id, 'approve', archive.epoch);
+  assert.equal(archive.state.flights[0].note, 'window, aisle\nseat');
+  assert.equal(archive.state.flights[0].experience, 'unconfirmed');
+  const csvPaste = openTable(bytes(csv + row), 'utf-8', true);
+  assert.equal(csvPaste.review(blank(), airports, csvPaste.mapping).added, 1);
+  assert.throws(() => openTable(bytes('date\tfrom\tto\n2025-01-01\tPVG'), 'utf-8', true));
+});
+
+test('spreadsheet display formats preserve exact dates and minutes without guessing', async () => {
+  const { archive } = await fixture();
+  const table = openTable(bytes(['日期,出发机场,到达机场,出发时间,到达日期,到达时间',
+    '２０２５年１月１日,PVG,HKG,２３：００,2025/1/2,1:05:00',
+    '02/03/2025,PVG,HKG,,,', '2025.2.29,PVG,HKG,,,', '2025-3-2,PVG,HKG,3:12:01,,',
+    '2025/4-2,PVG,HKG,,,', '2025-4-5,PVG,HKG,1:20Z,,'].join('\n')), 'utf-8', true);
+  const report = table.review(archive.state, airports, table.mapping);
+  assert.equal(report.invalid, 5);
+  assert.equal(report.proposed, 1);
+  const filed = await archive.commitFile(report, archive.epoch);
+  await archive.decide(filed.changeSet.id, 'approve', archive.epoch);
+  const leg = archive.state.flights[0];
+  assert.deepEqual([leg.date, leg.departureTime, leg.arrivalDate, leg.arrivalTime],
+    ['2025-01-01', '23:00', '2025-01-02', '01:05']);
+});
+
 test('mixed CSV reports exclusions and files only actionable rows via approval', async () => {
   const { archive, records } = await fixture(original());
   const table = openTable(bytes(csv + [row, row.replace(',CX,', ',MU,'), row.replace('HKG', 'PVG'),

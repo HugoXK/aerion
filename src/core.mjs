@@ -34,7 +34,7 @@ export const stats = (flights, airports) => headline(ledgerStats(flights, airpor
 export { ledgerStats };
 export const catalogue = tally;
 
-export function parseTable(raw) {
+export function parseTable(raw, delimiter = ',') {
   const rows = [];
   let row = [], v = '', quoted = false, closed = false;
   for (let i = 0; i < raw.length; i++) {
@@ -49,11 +49,11 @@ export function parseTable(raw) {
           closed = true;
         }
       } else v += c;
-    } else if (c === ',' || c === '\n' || c === '\r') {
+    } else if (c === delimiter || c === '\n' || c === '\r') {
       row.push(v);
       v = '';
       closed = false;
-      if (c !== ',') {
+      if (c !== delimiter) {
         if (c === '\r' && raw[i + 1] === '\n') i++;
         if (row.some(Boolean)) rows.push(row);
         row = [];

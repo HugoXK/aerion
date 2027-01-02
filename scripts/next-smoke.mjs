@@ -62,6 +62,14 @@ async function archiveImportJourney(browser, url) {
     const download = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Download blank CSV template' }).click();
     assert.match(await readFile(await (await download).path(), 'utf8'), /^\uFEFFdate,from,to,/);
+    await dialog.getByText('Paste from spreadsheet').click();
+    const sheet = dialog.locator('textarea');
+    await sheet.fill('date\tfrom\tto\n2025-01-01\tPVG\tHKG');
+    await dialog.getByRole('button', { name: 'Preview pasted rows' }).click();
+    await dialog.getByText(/New 1.*Unconfirmed 1/).waitFor();
+    await dialog.getByRole('button', { name: /Propose changes/ }).waitFor();
+    await sheet.fill('date\tfrom\tto');
+    assert.equal(await dialog.getByRole('button', { name: /Propose changes/ }).count(), 0);
     await dialog.getByRole('button', { name: 'Close' }).click();
     await page.locator('#nav a[href="#/flights"]').click();
     const open = page.getByRole('button', { name: 'Import or restore' });

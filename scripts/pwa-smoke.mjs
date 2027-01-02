@@ -126,6 +126,19 @@ try {
   assert.deepEqual(nextCached, {html: true, main: true, css: true}, 'the Atelier shell is cached for offline recovery');
   await page.evaluate(() => { location.hash = '#/flights'; });
   await page.locator('#view .row').filter({hasText: 'PVG'}).first().waitFor();
+  const draftDialog = page.locator('dialog.leg-editor');
+  const draftField = key => draftDialog.locator('[name=' + key + ']');
+  await page.getByRole('button', {name:'新建离线草稿'}).click();
+  assert.equal(await draftDialog.getByRole('button',{name:'保存航班',exact:true}).count(),0);
+  for (const [key,value] of Object.entries({date:'2026-02-05',from:'SZX',to:'SIN',flightNumber:'SQ1',seat:'8C'}))
+    await draftField(key).fill(value);
+  await draftDialog.getByRole('button',{name:'存为本机草稿'}).click();
+  const resume = page.getByRole('button',{name:'继续填写'});
+  await resume.waitFor();
+  await page.reload({waitUntil:'load'});
+  await resume.click();
+  assert.equal(await draftField('seat').inputValue(),'8C');
+  await draftDialog.getByRole('button',{name:'关闭',exact:true}).click();
   await page.evaluate(() => { location.hash = '#/capture'; });
   await page.getByText(/(离线只读|Offline read-only)/).first().waitFor();
   assert.equal(await page.getByRole('textbox', {name: /(待解析行程|Trip text)/}).count(), 0,
@@ -173,6 +186,21 @@ try {
   await page.waitForFunction(() => window.aerionService === true);
   assert.equal(await page.locator('#offline-banner').isVisible(), false);
   assert.equal(await page.evaluate(() => window.aerionState().flights.length), 1);
+
+  await page.goto(base + '/#/flights');
+  await resume.click();
+  assert.equal(await draftField('flightNumber').inputValue(),'SQ1');
+  assert.equal(await draftField('status').inputValue(),'unknown');
+  await draftDialog.getByRole('button',{name:'保存航班',exact:true}).click();
+  await page.getByText('航段已保存。',{exact:true}).waitFor();
+  await page.reload({waitUntil:'load'});
+  await page.locator('#view .row').filter({hasText:'SQ1'}).first().waitFor();
+  assert.equal(await resume.count(),0);
+  const saved = await page.evaluate(async () => {
+    const {draftInbox} = await import('/next/flight-drafts.mjs');
+    return (await draftInbox('local-single-user',{}).list()).length;
+  });
+  assert.equal(saved,0);
 
   // 5b. Fresh static browser archive: offline edits persist in the allowed
   // mode; corrupt JSON keeps the damaged bytes, exports them and restores the

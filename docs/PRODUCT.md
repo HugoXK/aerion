@@ -919,6 +919,23 @@ on a local node. Open **Flights → Files** to download a verified copy.
 Cancelling keeps the selection on Today. Leaving Today clears it. If a save
 cannot be confirmed, reload and check the selected flight before retrying.
 
+## Flight drafts
+
+In Flights, open Add flight and save a partial entry with **Save device
+draft**. A single-user offline mirror offers **New offline draft** while
+its archive stays read-only. These drafts include private details in this
+browser. Browser-only and single-user archives have separate inboxes.
+Delete unwanted drafts in Flights. Clearing site data also removes them.
+
+In a shared workspace, **Keep in tab** keeps a draft only in the current
+session's memory. Reloading or closing the tab loses it. No shared draft
+goes to browser storage.
+
+Resume a draft in Flights. Check the fields and save explicitly. The app
+checks for an existing leg and removes the reviewed draft only after a
+successful save. Reconnection never submits drafts. A claimed past trip
+requires fresh confirmation.
+
 ## Scheduled flight alerts
 
 With a writable connection to the node, Aerion checks the first 250

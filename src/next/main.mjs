@@ -1062,8 +1062,8 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
   // unrelated text alone, and preserve the cursor during inline edits.
   number.addEventListener('input', event => {
     if (event.isComposing) return;
-    const clean = text => text.normalize('NFKC').toUpperCase().replace(/[\s‐‑–-]/g, '');
-    if (!/^(?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s*[‐‑–-]?\s*\d{1,4}$/i.test(number.value.normalize('NFKC').trim())) return;
+    const clean = text => text.normalize('NFKC').toUpperCase().replace(/[\s\u2010\u2011\u2013-]/g, '');
+    if (!/^(?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s*[\u2010\u2011\u2013-]?\s*\d{1,4}$/i.test(number.value.normalize('NFKC').trim())) return;
     const code = clean(number.value);
     if (code === number.value) return;
     const cursor = clean(number.value.slice(0, number.selectionStart)).length;

@@ -63,10 +63,11 @@ function annualNotes(review, say) {
           : say(note, NOTES_EN[index] || note));
 }
 
-function pngFromSvg(svg, name, el) {
+export function pngFromSvg(svg, name, el, active = () => true) {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => {
+      if (!active()) return resolve();
       try {
         const canvas = document.createElement('canvas');
         canvas.width = 1200;

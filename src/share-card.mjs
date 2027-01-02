@@ -2,7 +2,7 @@
 // the light design tokens; it never references a font file, a network URL or
 // a private field. Airport detail is opt-in because a route reveals where the
 // owner has been.
-import {distance, isConfirmed} from './core.mjs';
+import {distance, legDistance, isConfirmed} from './core.mjs';
 
 const esc = value => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -172,4 +172,46 @@ export function flightCard(flight, airports = new Map(), {wordmark, colors, note
   <text x="72" y="570" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">AERION · ${esc(month)} · GREAT-CIRCLE ESTIMATE · NOT A LIVE TRACK · NOT PROOF OF TRAVEL</text>
 </svg>
 `;
+}
+
+// Project only aggregate facts and optional IATA codes into the artwork.
+// The arcs are a sequence of legs, never coordinates or an aircraft track.
+export function tripCard(legs, airports, {wordmark, colors, includeAirports = false, english = false} = {}) {
+  if (!legs.length || legs.some(f => !isConfirmed(f) || f.status === 'cancelled' || f.occurrence === 'cancelled'))
+    throw Error('Every flight must be confirmed');
+  const c = requiredColors(colors);
+  const say = (zh,en) => english ? en : zh;
+  const codes = [legs[0].from, ...legs.map(f => f.to)];
+  if (codes.some(code => !/^[A-Z]{3}$/.test(code)) ||
+      legs.some((f,i) => codes[i] !== f.from)) throw Error('Disconnected route');
+  const distances = legs.map(f => legDistance(airports,f));
+  const complete = distances.every(Number.isFinite);
+  const total = complete ? num(distances.reduce((a,b) => a+b,0)) + ' km' : say('距离待补充','Distance unavailable');
+  const stats = [
+    [legs.length, say('已飞航段','FLIGHTS')],
+    [new Set(codes).size, say('到访机场','AIRPORTS')],
+    [total, say('大圆距离估算','ESTIMATED DISTANCE')],
+  ];
+  const title = say('我的飞行回顾','My flight journal');
+  const nodes = codes.length > 8 ? [...codes.slice(0,3), '…', ...codes.slice(-3)] : codes;
+  const step = 960 / (nodes.length - 1);
+  const route = nodes.map((code,i) => {
+    const x = 120 + i * step;
+    const arc = i ? `<path d="M${x-step} 324 Q${x-step/2} ${324-Math.min(210,step*.65)} ${x} 324" fill="none" stroke="${c.accent}" stroke-width="5"/>` : '';
+    const label = code === '…' || includeAirports === true ? code : String(i < 3 ? i+1 : codes.length-nodes.length+i+1).padStart(2,'0');
+    return arc + `<circle cx="${x}" cy="324" r="11" fill="${c.surface}" stroke="${c['accent-strong']}" stroke-width="5"/>
+      <text x="${x}" y="377" text-anchor="middle" font-size="27" font-weight="600">${esc(label)}</text>`;
+  }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img">
+    <title>${title}</title>
+    <rect width="1200" height="630" fill="${c.bg}"/>
+    ${grid(c)}${logo(wordmark,c,72,60,38).body}
+    <g fill="${c.ink}" font-family="system-ui, sans-serif">
+      <text x="1128" y="94" text-anchor="end" font-size="33">${title}</text>
+      <rect x="64" y="144" rx="24" width="1072" height="270" fill="${c.surface}" stroke="${c.line}"/>
+      ${route}
+      ${stats.map(([value,label],i) => `<text x="${86+i*320}" y="513" font-size="42" font-weight="600">${esc(value)}</text>
+      <text x="${86+i*320}" y="560" font-size="18" fill="${c.muted}" letter-spacing="2">${label}</text>`).join('')}
+    </g>
+  </svg>`;
 }

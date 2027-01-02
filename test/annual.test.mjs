@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { flight } from '../src/core.mjs';
 import { annualReview, years } from '../src/annual.mjs';
-import { annualCard, flightCard } from '../src/share-card.mjs';
+import { annualCard, flightCard, tripCard } from '../src/share-card.mjs';
 
 const airports = new Map(JSON.parse(readFileSync('data/airports.json')).map(row => [row[0], row]));
 const wordmark = JSON.parse(readFileSync('design/wordmark.json', 'utf8'));
@@ -233,4 +233,20 @@ test('the annual review and the share cards are not part of a first visit', () =
   // The page is rendered when the router opens it, never while it is detached.
   assert.match(app, /if\(!page\|\|page\.hidden\)return;/);
   assert.match(workspace, /if\(page==='annual'\)window\.aerionRenderAnnual\?\.\(\);/);
+});
+
+test('trip cards are private by default and only represent connected, confirmed legs', () => {
+  const assets = {wordmark, colors:tokens.color, english:true};
+  const first = make({flightNumber:'UA987',seat:'21F',note:'private note',status:'flown'});
+  const back = make({date:'2025-01-03',from:'SFO',to:'PVG',status:'flown'});
+  const image = tripCard([first,back],airports,assets);
+  assert.match(image,/ESTIMATED DISTANCE/);
+  assert.match(image,/ km/);
+  assert.doesNotMatch(image,/PVG|SFO|UA987|2025-01|21F|private note|href=/);
+  assert.match(tripCard([first,back],airports,{...assets,includeAirports:true}),/PVG/);
+  assert.match(tripCard([first],new Map(),assets),/Distance unavailable/);
+  assert.throws(()=>tripCard([first,first],airports,assets));
+  assert.throws(()=>tripCard([first,{...back,experience:'disputed'}],airports,assets));
+  assert.throws(()=>tripCard([make({status:'scheduled'})],airports,assets));
+  assert.throws(()=>tripCard([],airports,assets));
 });

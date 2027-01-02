@@ -1239,7 +1239,7 @@ function flights(s) {
         ...(s.flights.length ? [button(say('旅行时间线','Trip timeline'), async () => {
           const signal = pageScope.signal;
           const { openTimeline } = await import('./trip-timeline.mjs');
-          if (!signal.aborted && archive.state === s) openTimeline({flights:s.flights, say, el, button,
+          if (!signal.aborted && archive.state === s) openTimeline({flights:s.flights, airports, say, el, button,
             edit:writable() && !archive.preview ? leg => flightEditor(leg) : null, downloadText, signal});
         })] : []),
         button(say('导出航班日历', 'Export flight calendar'), async () => {

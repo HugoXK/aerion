@@ -247,7 +247,7 @@ export function routeShortcuts(flights, day) {
 }
 
 export function openFlightEditor({
-  leg, suggestion, saved, draft, locale, owner, mode, signal, epoch, isCurrent, writable,
+  leg, suggestion, saved, draft, quick, locale, owner, mode, signal, epoch, isCurrent, writable,
   airports, airportNames, loadRegistries, nodeRequest, view, el, append, button, t, status,
 }) {
   const say = (zh, en) => locale === 'en' ? en : zh;
@@ -263,7 +263,7 @@ export function openFlightEditor({
   const controls = new Map();
   const problem = el('p', '', 'plan-warning');
   problem.setAttribute('role', 'alert');
-  const compact = !leg && !suggestion;
+  const compact = !leg && (!suggestion || quick);
   const extras = append(el('details', undefined, 'flight-extras'),
     el('summary', say('更多信息 · 航司、时间、机型和座位', 'More details · Airlines, times, aircraft and seat')));
   extras.open = !compact;
@@ -315,7 +315,7 @@ export function openFlightEditor({
     ['unknown', say('待确认', 'Unknown')],
   ]);
   if (compact) {
-    date.value = localDayOf();
+    if (!date.value) date.value = localDayOf();
     const days = el('div', undefined, 'entry-days');
     for (const [offset, label] of [[-1, say('昨天', 'Yesterday')], [0, say('今天', 'Today')], [1, say('明天', 'Tomorrow')]]) {
       days.append(button(label, () => {
@@ -344,6 +344,7 @@ export function openFlightEditor({
       const occupied = () => Boolean(from.value || to.value || number.value);
       const update = () => { shortcuts.hidden = occupied(); };
       form.addEventListener('input', update);
+      update();
       const choose = (origin, destination = '') => {
         if (!isCurrent() || occupied()) return;
         from.value = origin;

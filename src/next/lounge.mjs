@@ -1,3 +1,4 @@
+import { quickFlight } from './flight-number.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale } from './messages.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
@@ -298,6 +299,7 @@ export function lounge({
   reviewText,
   attachFile,
   canRecognize = false,
+  startFlight,
   scanImage,
   itinerary,
   state,
@@ -604,6 +606,12 @@ export function lounge({
   const renderActions = (card) => {
     flightActions.replaceChildren();
     if (!card) {
+      if (startFlight) {
+        const label = locale === 'en' ? 'Add flight' : '添加航班';
+        const add = action('capture', label, () => startFlight(null));
+        add.append(el('span', label));
+        flightActions.append(add);
+      }
       flightActions.append(
         jump(t('录入或导入'), '#/capture', 'capture'),
         jump(t('探索航线'), '#/explore', 'explore'),
@@ -771,10 +779,30 @@ export function lounge({
     input.autocomplete = 'off';
   }
   input.value = question;
-  input.oninput = () => onQuestion(input.value);
+  const quick = el('button', undefined, 'quick-flight');
+  quick.type = 'button';
+  function offerFlight() {
+    const fields = startFlight && !selectionOwner?.current && !composing && quickFlight(input.value);
+    quick.hidden = !fields;
+    quick.textContent = fields ? say('添加航班 ', 'Add flight ') + fields.flightNumber + ' · ' + fields.date : '';
+    quick.onclick = !fields ? null : () => {
+      const current = quickFlight(input.value);
+      if (selectionOwner?.current || current?.date !== fields.date || current.flightNumber !== fields.flightNumber)
+        return offerFlight();
+      const original = input.value;
+      startFlight(fields, () => {
+        if (input.isConnected && input.value === original) {
+          input.value = '';
+          onQuestion('');
+          offerFlight();
+        }
+      });
+    };
+  }
+  input.oninput = () => { onQuestion(input.value); offerFlight(); };
   let composing = false;
   input.addEventListener('compositionstart', () => (composing = true));
-  input.addEventListener('compositionend', () => (composing = false));
+  input.addEventListener('compositionend', () => { composing = false; offerFlight(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.isComposing || composing)) e.preventDefault();
   });
@@ -842,6 +870,7 @@ export function lounge({
     send.disabled = !canWrite || !!selectionOwner?.current;
   };
   const renderSelection = (record) => {
+    offerFlight();
     selectionRegion.replaceChildren();
     if (!record) {
       selectionRegion.hidden = true;
@@ -1022,6 +1051,7 @@ export function lounge({
       reply(text);
       input.value = '';
       onQuestion('');
+      offerFlight();
     } else if (text) openResearch(text);
     else input.focus();
   };
@@ -1047,6 +1077,7 @@ export function lounge({
     title('explore', t('航空助手'), local ? say('本机档案问答', 'Local archive') : 'Aerion Agent'),
     ...(local ? [conversation] : []),
     composer,
+    quick,
     selectionInputs,
     selectionRegion,
     feedback,

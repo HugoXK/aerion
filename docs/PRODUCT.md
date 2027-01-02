@@ -975,6 +975,15 @@ checks for an existing leg and removes the reviewed draft only after a
 successful save. Reconnection never submits drafts. A claimed past trip
 requires fresh confirmation.
 
+## Quick entry on Today
+
+With an editable archive and no upcoming flight, choose Add flight on
+Today. In the assistant, a flight number with an optional full date or
+relative day such as tomorrow shows an explicit Add flight button with
+the resolved local date. Opening it uses the editor without submitting a
+research request. Clicking the suggestion does not save the flight.
+Questions and ambiguous dates stay in the assistant.
+
 ## Upcoming tickets
 
 When adding a new ticket through recognition, batch review or a multi-leg

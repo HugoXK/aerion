@@ -170,3 +170,47 @@ class CaptureTests(unittest.TestCase):
         result = self.recognize("CX367 PVG HKG 2026-05-01 08:00", dict(
             flightNumber="CX367", date="2026-05-01", departureTime="08:00", arrivalTime="08:00"))
         self.assertEqual(result["legs"], [{"flightNumber": "CX367", "date": "2026-05-01"}])
+
+    def test_english_meridiem_requires_the_correct_24_hour_value(self):
+        for printed, departure, arrival in [
+                ("Departs 12:05 AM Arrives 12:50 PM", "00:05", "12:50"),
+                ("Departure time: 8:05 p.m. Arrival: 11:30 pm", "20:05", "23:30"),
+                ("起飞 下午 2:30 抵达 晚上8:10", "14:30", "20:10"),
+                ("到達時間: 10:30 起飛時間: 08:05", "08:05", "10:30")]:
+            row = dict(flightNumber="CX367", departureTime=departure, arrivalTime=arrival)
+            with self.subTest(printed=printed):
+                self.assertEqual(self.recognize("CX367 " + printed, row)["legs"], [row])
+        result = self.recognize("CX367 Departure 8:05 PM", dict(flightNumber="CX367", departureTime="08:05"))
+        self.assertEqual(result["legs"], [{"flightNumber": "CX367"}])
+
+    def test_boarding_gate_and_checkin_times_are_not_departures(self):
+        for prefix in ("Boarding time:", "Gate closes at", "Check-in closes", "登机时间：", "登機門關閉", "值机"):
+            with self.subTest(prefix=prefix):
+                result = self.recognize("CX367 " + prefix + " 08:05 Arrival 10:20",
+                                        dict(flightNumber="CX367", departureTime="08:05", arrivalTime="10:20"))
+                self.assertEqual(result["legs"], [{"flightNumber": "CX367", "arrivalTime": "10:20"}])
+                self.assertEqual(result["review"], [["departureTime"]])
+        text = "CX367 Boarding 08:05 Departure 08:30 Gate closes 08:20 Arrival 10:20"
+        row = dict(flightNumber="CX367", departureTime="08:30", arrivalTime="10:20")
+        self.assertEqual(self.recognize(text, row)["legs"], [row])
+
+    def test_ambiguous_times_and_reversed_roles_are_withheld(self):
+        row = dict(flightNumber="CX367", departureTime="08:10", arrivalTime="10:05")
+        for text in ("08:10 09:00 10:05", "Departure 08:10 Departure 09:00", "Arr 08:10 Dep 10:05"):
+            with self.subTest(text=text):
+                self.assertEqual(self.recognize("CX367 " + text, row)["legs"], [{"flightNumber":"CX367"}])
+        self.assertEqual(self.recognize("CX367 Dep 08:10 Arr 10:05", {"flightNumber":"CX367"})["legs"],
+                         [{"flightNumber":"CX367"}])
+
+    def test_number_padding_does_not_mix_evidence_or_rewrite_printed_codes(self):
+        for source, suggestion in (("ＣＸ－０３６７", "CX367"), ("9C 0012", "9C12"), ("B6012", "B612")):
+            with self.subTest(source=source):
+                result = self.recognize(source + " Dep 8:10 PM", dict(flightNumber=suggestion, departureTime="20:10"))
+                self.assertEqual(result["legs"][0]["flightNumber"],
+                                 {"CX367":"CX0367", "9C12":"9C0012", "B612":"B6012"}[suggestion])
+                self.assertEqual(result["legs"][0]["departureTime"], "20:10")
+        source = "CX0367 2025-05-01 12A\nCX367 2025-05-04 16B"
+        result = self.recognize(source, dict(flightNumber="CX367", date="2025-05-01", seat="16B"))
+        self.assertEqual(result["legs"], [{"flightNumber":"CX0367","date":"2025-05-01"}])
+        with self.assertRaises(LocalModelError):
+            self.recognize("CX1367 PVG HKG", dict(flightNumber="CX367", to="HKG"))

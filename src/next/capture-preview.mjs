@@ -442,7 +442,7 @@ export function mountReview({ recognition, archive, draft, isCurrent, writable, 
           const omitted = draft.omitted?.get(leg);
           if (omitted?.length) {
             const fields = {
-              flightNumber: say('航班号', 'flight number'), date: say('日期', 'date'),
+              flightNumber: say('航班号', 'flight number'), date: say('出发日期', 'departure date'), arrivalDate: say('到达日期', 'arrival date'),
               from: say('出发机场', 'origin'), to: say('到达机场', 'destination'), seat: say('座位', 'seat'), cabin: say('舱位', 'cabin'),
               departureTime: say('起飞时间', 'departure time'), arrivalTime: say('到达时间', 'arrival time'),
             };

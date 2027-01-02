@@ -46,7 +46,7 @@ export function tripTimeline(flights, limit = 7) {
   return trips;
 }
 
-export function openTimeline({flights, say, el, button, edit, downloadText, signal}) {
+export function openTimeline({flights, airports, say, el, button, edit, downloadText, signal}) {
   if (signal.aborted) return;
   const dialog = el('dialog', undefined, 'leg-editor trip-timeline');
   const title = say('旅行时间线', 'Trip timeline');
@@ -94,6 +94,14 @@ export function openTimeline({flights, say, el, button, edit, downloadText, sign
       }
       details.append(button(say('导出本次旅行日历','Export this trip'), () =>
         openCalendar({flights:legs,say,downloadText,signal})));
+      if (legs.every(isConfirmed)) {
+        const parent = el('div');
+        parent.append(button(say('生成旅行回顾卡','Create trip card'), async () => {
+          const {previewTrip} = await import('./trip-postcard.mjs');
+          await previewTrip({legs, airports, parent, say, el, button, signal, downloadText});
+        }));
+        details.append(parent);
+      }
       list.append(details);
       shown++;
     }

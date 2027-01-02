@@ -222,6 +222,9 @@ try {
   assert.equal(await dialog.locator('[name=status]').inputValue(), 'flown');
   assert.equal(await dialog.locator('[name=seat]').inputValue(), '15A');
   await dialog.getByRole('button', {name:'关闭',exact:true}).click();
+  page.once('dialog', d => d.accept());
+  await pendingTrips.locator('.action-row').filter({hasText:'CX367'}).getByRole('button',{name:'确认本人乘坐'}).click();
+  await pendingTrips.waitFor({state:'hidden'});
   await page.getByRole('button', {name:'旅行时间线'}).click();
   const timeline = page.locator('.trip-timeline');
   await timeline.getByLabel('旅行范围').selectOption('return');
@@ -231,6 +234,17 @@ try {
   assert.equal(await calendar.getByRole('checkbox').count(),2);
   assert.doesNotMatch(await calendar.innerText(), /CX369/);
   await calendar.getByRole('button', {name:'关闭',exact:true}).click();
+  await timeline.getByRole('button',{name:'生成旅行回顾卡'}).click();
+  const preview = timeline.getByAltText('旅行回顾卡预览');
+  await preview.waitFor();
+  assert.doesNotMatch(decodeURIComponent(await preview.getAttribute('src')), /PVG|HKG|CX368|15A/);
+  const pngReady = page.waitForEvent('download');
+  await timeline.getByRole('button',{name:'下载图片'}).click();
+  const png = await readFile(await (await pngReady).path());
+  assert.equal(png.readUInt32BE(16),1200);
+  assert.equal(png.readUInt32BE(20),630);
+  await timeline.getByRole('checkbox').check();
+  assert.match(decodeURIComponent(await preview.getAttribute('src')), /PVG/);
   await timeline.getByLabel('旅行范围').selectOption('next');
   assert.equal(await timeline.locator('summary').count(),1);
   await timeline.locator('summary').click();

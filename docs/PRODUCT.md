@@ -985,6 +985,12 @@ zone information cannot establish a same-day connection. These suggestions
 do not establish ticketing, transfer feasibility or travel confirmation.
 Changing the view never writes to your archive.
 
+Once all legs in a group are confirmed, expand it and choose Create trip
+card. The 1200 × 630 PNG and SVG show flight and airport counts and
+great-circle distance when available. The line is a schematic with long
+routes shortened. Airport codes are opt-in. Preview and download are local
+and exclude dates, flight numbers, notes, seat and registration.
+
 ## Trips to review
 
 Open **Trips to review** in Flights to add an older unconfirmed booking

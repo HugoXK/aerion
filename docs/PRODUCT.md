@@ -966,6 +966,14 @@ checks for an existing leg and removes the reviewed draft only after a
 successful save. Reconnection never submits drafts. A claimed past trip
 requires fresh confirmation.
 
+## Upcoming tickets
+
+When adding a new ticket through recognition, batch review or a multi-leg
+lookup, a departure after the device's local day starts as Scheduled.
+Today and earlier dates stay unconfirmed. An explicit editor choice,
+a resumed draft or an existing record keeps its status. A plan can appear
+on Today without counting as a passenger experience.
+
 ## Scheduled flight alerts
 
 With a writable connection to the node, Aerion checks the first 250

@@ -1,4 +1,5 @@
 import { parseFlightNumber, numberIdentity } from './flight-number.mjs';
+import { bookingStatus, localDayOf } from './next-flight.mjs';
 import { flight } from '../core.mjs';
 import { applyUserEdit } from '../schema.mjs';
 
@@ -16,9 +17,10 @@ export function inspect(rows, existing, airports, validated = null) {
     if (!byRoute.has(id)) byRoute.set(id, []);
     byRoute.get(id).push(leg);
   }
+  const today = localDayOf();
   const selected = new Map();
   return rows.map(({ values, checked, review }, index) => {
-    const input = { status: 'unknown' };
+    const input = {};
     for (const name of fields) {
       const value = values[name];
       if (typeof value === 'string' && value.trim()) input[name] = value.trim().toUpperCase();
@@ -32,6 +34,7 @@ export function inspect(rows, existing, airports, validated = null) {
     }
     if (input.cabin && !['F','J','W','Y'].includes(input.cabin)) return { kind: 'invalid' };
     if (input.seat && !/^[1-9]\d{0,2}[A-Z]$/.test(input.seat)) return { kind: 'seat' };
+    input.status = bookingStatus(input.date, today);
     let leg;
     try { leg = flight(input, airports); } catch { return { kind: 'invalid' }; }
     if (fields.some(name => input[name] && leg[name] !== input[name])) return { kind: 'invalid' };

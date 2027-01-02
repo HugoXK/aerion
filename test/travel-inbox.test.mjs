@@ -163,3 +163,22 @@ test('ticket disagreements, missing identities and distinct segments never suppl
   const [ambiguous] = planTickets([first,row(other,false)],[{...outbound,flightNumber:''}],airports);
   assert.equal(ambiguous.completion, undefined);
 });
+
+test('future ticket reaches Today and alert matching without claiming passenger travel', async () => {
+  const { bookingStatus, selectNextFlight } = await import('../src/next/next-flight.mjs');
+  const { scheduledNotices } = await import('../src/next/flight-alerts.mjs');
+  const { isConfirmed } = await import('../src/domain/semantics.mjs');
+  assert.equal(bookingStatus('2030-02-01','2030-02-01'), 'unknown');
+  assert.equal(bookingStatus('','2030-02-01'), 'unknown');
+  assert.equal(bookingStatus('2030-02-02','2030-02-01'), 'scheduled');
+  const values = {...outbound, date:'2090-05-02', status:'flown', experience:'evidenced'};
+  const {state} = applyBatch(blank(), [row(values)], airports);
+  const [leg] = state.flights;
+  assert.equal(leg.status,'scheduled');
+  assert.equal(isConfirmed(leg),false);
+  assert.equal(selectNextFlight(state.flights,{now:new Date('2090-05-01T00:00Z'),localDay:'2090-05-01'}).id,leg.id);
+  assert.equal(scheduledNotices([leg],[{id:leg.id,revision:leg.revision}]).length,1);
+  const existing = flight({...values, status:'cancelled', experience:undefined}, airports);
+  const updated = applyBatch({...blank(),flights:[existing]},[row({...values,seat:'2A'})],airports);
+  assert.equal(updated.state.flights[0].status,'cancelled');
+});

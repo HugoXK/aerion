@@ -107,7 +107,9 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
           }
         } else row.review = undefined;
       }
-      row.note.textContent = plan.kind === 'conflict'
+      row.note.textContent = plan.kind === 'create' && plan.leg.status === 'scheduled'
+        ? say('加入计划行程，乘机状态待确认', 'Add to upcoming flights, travel unconfirmed')
+        : plan.kind === 'conflict'
         ? say('票据与档案不一致，请逐项选择。', 'Choose a value for each difference.')
         : plan.kind === 'revise' ? say('将更新 · ', 'Update · ') + plan.keys.map(k => label[k]).join(' · ')
         : plan.kind === 'enrich' ? say('仅补充空白字段 · ', 'Only fill missing fields · ') +

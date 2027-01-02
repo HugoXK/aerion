@@ -1341,6 +1341,13 @@ save for each leg. Verify the deployment with a consented sample of each
 supported format. The automated browser gate uses a loopback test double
 and checks transport, editing and persistence, without measuring accuracy.
 
+For pasted text, the server checks proposed clocks against each flight
+block, including explicit AM and PM. Recognized check-in, boarding and
+gate-closing labels are excluded. Multiple conflicting times for the same
+role are withheld. Leading zeros can differ in a proposed flight number,
+but a uniquely matched ticket supplies its printed digits. Images and
+PDFs still require visual review of every proposed field.
+
 #### Local vision setup
 
 One tested combination is llama.cpp b13791 with Qwen3-VL-2B-Instruct

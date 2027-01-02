@@ -18,6 +18,8 @@ Return only a JSON object with a "legs" array in travel order, one object per fl
 Use these optional string keys only when printed in that leg:
 date (YYYY-MM-DD), from (departure IATA), to (arrival IATA), flightNumber (airline code
 and digits), seat, departureTime and arrivalTime (24-hour HH:MM), cabin.
+Convert explicit AM/PM to 24-hour time. Exclude boarding, gate closing and
+check-in times. Never use an issue date as the departure date.
 For cabin return F (first class), J (business class), W (premium economy) or Y
 (economy) only for an explicit cabin name. Ignore fare codes, trip purpose,
 upgrade offers, lounges and seat position. Omit cabin if ambiguous.
@@ -178,9 +180,67 @@ def cabin_supported(code, source):
             {match.lastgroup for match in CABIN_PATTERN.finditer(text)} == {code})
 
 
+CLOCK = re.compile(
+    r"(?:(上午|下午|晚上|凌晨)[ \t]*)?(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)"
+    r"(?:[ \t]*([AP])\.?M\.?(?![A-Z]))?")
+CLOCK_ROLE = re.compile(
+    r"(?:(?P<other>登機|登机|停止登机|值机|報到|报到|关舱|關艙|登机口关闭|登機門關閉|出票|预订|預訂|"
+    r"\b(?:GMT|UTC)[ \t]*[+-]?|\bBOARDING(?: STARTS| ENDS| CLOSES)?|\bCHECK[ -]?IN(?: CLOSES)?|\bGATE CLOSES?|\bISSUED|\bBOOKED)"
+    r"|(?P<departure>起飞|起飛|出发|出發|\bDEP(?:ART(?:URE|S)?)?)"
+    r"|(?P<arrival>到达|到達|抵达|抵達|落地|\bARR(?:IVAL|IVES?)?))"
+    r"(?:时间|時間|[ \t]+TIME)?(?:[ \t]+AT)?[\s:.-]*$")
+
+
+def ground_clocks(leg, source):
+    """Verify the model's times without supplying a missing time or day."""
+    fields = ("departureTime", "arrivalTime")
+    if not any(field in leg for field in fields):
+        return
+    clocks = []
+    for match in CLOCK.finditer(source):
+        period, hour, minute, meridiem = match.groups()
+        label = CLOCK_ROLE.search(source[max(0, match.start() - 60):match.start()])
+        role = label.lastgroup if label else None
+        if role == "other":
+            continue
+        hour = int(hour)
+        if period or meridiem:
+            if not 1 <= hour <= 12:
+                continue
+            pm = period in ("下午", "晚上") if period else meridiem == "P"
+            if meridiem and pm != (meridiem == "P"):
+                continue
+            hour = hour % 12 + 12 * pm
+        clocks.append((role, f"{hour:02d}:{minute}"))
+    # Keep an unlabelled pair in print order. With extra clocks only
+    # unambiguous labels can establish a departure or arrival.
+    for index, field in enumerate(fields):
+        if field not in leg:
+            continue
+        role = ("departure", "arrival")[index]
+        labelled = {time for kind, time in clocks if kind == role}
+        if labelled:
+            supported = labelled == {leg[field]}
+        elif len(clocks) == 2:
+            supported = clocks[index] == (None, leg[field])
+        else:
+            supported = clocks == [(None, leg[field])]
+        if not supported:
+            del leg[field]
+    if leg.get("departureTime") == leg.get("arrivalTime") and len(clocks) < 2:
+        for field in fields:
+            leg.pop(field, None)
+
+
+def flight_identity(number):
+    return re.sub(r"^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])0+(?=\d)", r"\1", number)
+
+
 def ground_text(leg, blocks):
     number = leg.get("flightNumber")
-    matches = [(numbers, text) for numbers, text in blocks if number in numbers]
+    identity = flight_identity(number) if number else None
+    matches = [(numbers, text) for numbers, text in blocks
+               if any(flight_identity(item) == identity for item in numbers)]
     if len(matches) > 1 and "date" in leg:
         matches = [(numbers, text) for numbers, text in matches if date_supported(leg["date"], text)]
     if not matches and len(blocks) == 1:
@@ -192,9 +252,13 @@ def ground_text(leg, blocks):
             leg["flightNumber"] = number
         return
     numbers, source = matches[0]
-    if number and number not in numbers:
-        leg.clear()
-        return
+    if number:
+        printed = {item for item in numbers if flight_identity(item) == identity}
+        if len(printed) != 1:
+            leg.clear()
+            return
+        # Compare without padding, but return only the exact printed code.
+        leg["flightNumber"] = printed.pop()
     routes = ROUTE.findall(source)
     if len(routes) > 1 or len(numbers) > 1:
         if (leg.get("from"), leg.get("to")) not in routes:
@@ -225,19 +289,7 @@ def ground_text(leg, blocks):
             del leg["seat"]
     if "date" in leg and not date_supported(leg["date"], source):
         del leg["date"]
-    clocks = re.findall(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)", source)
-    times = [f"{int(hour):02d}:{minute}" for hour, minute in clocks]
-    if leg.get("departureTime") == leg.get("arrivalTime") and len(times) < 2:
-        leg.pop("departureTime", None)
-        leg.pop("arrivalTime", None)
-    for index, field in enumerate(("departureTime", "arrivalTime")):
-        if field not in leg:
-            continue
-        opposite = r"到达|抵达|\bARR(?:IVAL)?" if not index else r"起飞|出发|\bDEP(?:ARTURE)?"
-        hour, minute = leg[field].split(":")
-        if (leg[field] not in times or (len(times) == 2 and times[index] != leg[field])
-                or re.search(rf"(?:{opposite})[\s:]*0?{int(hour)}:{minute}(?!\d)", source)):
-            del leg[field]
+    ground_clocks(leg, source)
 
 
 def extract(model, body, *, airports=None, key=None, review=False):

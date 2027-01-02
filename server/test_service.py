@@ -6,6 +6,8 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
 from service import (Workspace, DomainError, EMPTY, RESTORE_MARKER, write_export, refuse_incomplete_restore,
                      refresh_targets, build_aircraft_intelligence, build_airline_intelligence,
                      build_airport_intelligence, build_coverage, build_domain, build_entities_summary,
@@ -463,7 +465,14 @@ class WorkspaceTests(unittest.TestCase):
         job = self.ws.get(job["id"])
         self.assertEqual(job["status"], "ready", job.get("error"))
         by_code = {candidate["code"]: candidate for candidate in job["result"]["candidates"]}
-        self.assertEqual(set(by_code), {"LHR", "CJS"})
+        # The two seeded candidates are still the whole in-range group. A
+        # resumed report adds the near-miss group of the same origin (#407),
+        # at most three, and lists no airport twice.
+        reported = job["result"]["candidates"]
+        self.assertEqual([candidate["code"] for candidate in reported if candidate["reason"] == "未到访的大型机场，位于研究距离内"],
+                         ["LHR", "CJS"])
+        self.assertLessEqual(sum(1 for candidate in reported if candidate["reason"] == "未到访的大型机场，略超出研究距离上限"), 3)
+        self.assertEqual(len(by_code), len(reported))
         self.assertEqual(by_code["LHR"]["verdict"]["verdict"], "eligible")
         self.assertNotIn("explanation", by_code["LHR"])
         explanation = by_code["CJS"]["explanation"]
@@ -1459,6 +1468,182 @@ class HostedRecoveryTests(unittest.TestCase):
         targets = refresh_targets(registry, record)
         self.assertEqual(sorted(target.id for target in targets), ["ws_a", "ws_b"])
         self.assertEqual(lines, [("worker.error", {"code": "workspace_open_failed"})])
+
+
+class NearMissReportTests(unittest.TestCase):
+    """A research report ends with a bounded group of near-miss airports just beyond its distance limit (#407)."""
+
+    ORIGIN = ["ORG", "Origin Field", 0.0, 0.0, "Testland", "large_airport"]
+    IN_RANGE = "未到访的大型机场，位于研究距离内"
+    NEAR_MISS = "未到访的大型机场，略超出研究距离上限"
+    CHECKPOINT_FIELDS = {"stage", "plan", "coverage", "candidates", "adaptive", "windows", "windowIndex",
+                         "queried", "window", "evidence", "terminal", "toolCalls"}
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "test.db"
+        self.ws = Workspace(self.path)
+        self.airports = {"ORG": list(self.ORIGIN)}
+
+    def tearDown(self):
+        self.ws.close()
+        self.temp.cleanup()
+
+    def airport(self, code, target, kind="large_airport"):
+        """A row ``target`` whole km east of the origin, rounded as the service rounds it.
+
+        On the equator the great-circle distance is the longitude times the
+        radius; a quarter kilometre past the target sits safely inside its
+        rounding interval.
+        """
+        import math
+        import service
+        row = [code, code + " Airport", 0.0, math.degrees((target + 0.25) / 6371), "Testland", kind]
+        self.assertEqual(service.km(self.ORIGIN, row), target)
+        self.airports[code] = row
+
+    def band_airports(self):
+        # code, km from the origin, type. With maxKm 1000 the band is (1000, 1100].
+        for code, target, kind in [("I01", 100, "large_airport"), ("I02", 1000, "large_airport"),
+                                   ("B01", 1001, "large_airport"), ("B05", 1080, "large_airport"),
+                                   ("B02", 1050, "large_airport"), ("B03", 1050, "large_airport"),
+                                   ("B04", 1100, "large_airport"), ("O01", 1101, "large_airport"),
+                                   ("M01", 1050, "medium_airport")]:
+            self.airport(code, target, kind)
+
+    def research(self, **fields):
+        """Run one research to completion; ``maxKm=None`` leaves the distance to its default."""
+        import service
+        body = {"title": "Near the limit", "origins": ["ORG"], "maxKm": 1000, **fields}
+        with mock.patch.object(service, "AIRPORTS", self.airports):
+            job = self.ws.enqueue({key: value for key, value in body.items() if value is not None})
+            self.ws.tick()
+            return self.ws.get(job["id"])
+
+    @classmethod
+    def group(cls, job, reason):
+        return [candidate for candidate in job["result"]["candidates"] if candidate["reason"] == reason]
+
+    def tool_outcomes(self, job):
+        return [(event["payload"]["tool"], event["payload"]["outcome"])
+                for event in self.ws._events(job["id"]) if event["kind"] == "tool"]
+
+    def test_near_misses_follow_the_in_range_candidates_and_are_never_selectable(self):
+        from agent_result import validate_agent_result
+        self.band_airports()
+        job = self.research()
+        self.assertEqual(job["status"], "ready", job.get("error"))
+        reported = job["result"]["candidates"]
+        # The in-range group is unchanged; the three nearest near misses follow it:
+        # 1001 km, then the two at 1050 km in code order. B04 and B05 lie in the
+        # band too but past the limit of three, so they are neither listed nor counted.
+        self.assertEqual([candidate["code"] for candidate in self.group(job, self.IN_RANGE)], ["I01", "I02"])
+        self.assertEqual([(candidate["code"], candidate["km"], candidate["origin"]) for candidate in self.group(job, self.NEAR_MISS)],
+                         [("B01", 1001, "ORG"), ("B02", 1050, "ORG"), ("B03", 1050, "ORG")])
+        self.assertEqual([candidate["code"] for candidate in reported], ["I01", "I02", "B01", "B02", "B03"])
+        for candidate in self.group(job, self.NEAR_MISS):
+            self.assertEqual(candidate["verdict"], {"verdict": "ineligible", "reasons": [
+                "distance is violated: great-circle distance is %d km" % candidate["km"]]})
+            self.assertIs(candidate["selectable"], False)
+            self.assertEqual([check["status"] for check in candidate["constraints"] if check["kind"] == "distance"],
+                             ["violated"])
+            self.assertEqual((candidate["claims"], "observed" in candidate, "availability" in candidate),
+                             ([], False, False))
+        agent = job["result"]["agentResult"]
+        self.assertIs(validate_agent_result(agent), agent)
+        # A near miss is never a selectable or a research action, and the summary counts it as evaluated.
+        self.assertEqual([action["id"] for action in agent["suggestedActions"]], ["select:I01", "select:I02", "edit:brief"])
+        self.assertEqual(agent["summary"], "已评估 5 个候选；2 个合格，0 个待核实。历史观测不等于当前班表。")
+        self.assertEqual([point["id"] for point in agent["mapLayers"][0]["points"]], ["I01", "I02", "B01", "B02", "B03"])
+
+    def test_only_the_nearest_near_miss_carries_an_explanation(self):
+        self.band_airports()
+        job = self.research()
+        by_code = {candidate["code"]: candidate for candidate in job["result"]["candidates"]}
+        # The nearest near miss is named with the smallest limit that admits it: its own distance.
+        explanation = by_code["B01"]["explanation"]
+        self.assertEqual((explanation["verdict"], explanation["candidateCode"]), ("ineligible", "B01"))
+        self.assertEqual(explanation["blocker"]["adjustment"],
+                         {"field": "maxKm", "unit": "km", "from": 1000, "to": 1001, "boundary": "inclusive"})
+        brief = job["result"]["agentResult"]["brief"]
+        self.assertEqual(explanation["proposedBrief"], dict(brief, maxKm=1001))
+        for code in ("B02", "B03", "I01", "I02"):
+            self.assertNotIn("explanation", by_code[code])
+
+    def test_no_evidence_is_spent_on_near_misses(self):
+        import service
+        self.band_airports()
+        with mock.patch.object(service, "observation_lookup", wraps=service.observation_lookup) as lookup:
+            with_band = self.research()
+        # No lookup is ever asked about a near miss.
+        for call in lookup.call_args_list:
+            self.assertFalse({"B01", "B02", "B03", "B04", "B05", "O01"} & set(call.args[1]))
+        for code in ("B01", "B02", "B03", "B04", "B05", "O01"):
+            self.airports.pop(code)
+        without = self.research()
+        shape = lambda job: [(candidate["code"], candidate["km"], candidate["verdict"])
+                             for candidate in self.group(job, self.IN_RANGE)]
+        # The in-range group, its order and its verdicts do not depend on the band, and neither does any tool outcome but the filter's count.
+        self.assertEqual(shape(with_band), shape(without))
+        self.assertEqual([outcome for outcome in self.tool_outcomes(with_band) if outcome[0] != "airport.filter"],
+                         [outcome for outcome in self.tool_outcomes(without) if outcome[0] != "airport.filter"])
+        self.assertEqual((with_band["result"]["observed"]["routes"], with_band["result"]["observed"]["matchedRoutes"]),
+                         (without["result"]["observed"]["routes"], without["result"]["observed"]["matchedRoutes"]))
+
+    def test_the_filter_step_counts_in_range_airports_and_names_the_near_misses(self):
+        self.band_airports()
+        job = self.research()
+        outcomes = self.tool_outcomes(job)
+        self.assertIn(("airport.filter", "filtered large, unvisited airports within 1000 km; 3 near-miss airports beyond the limit"), outcomes)
+        self.assertIn(("candidate.rank", "ranked 2 candidate(s); the report keeps 12"), outcomes)
+        self.assertEqual({step["tool"]: step["outcome"] for step in job["result"]["steps"]}["airport.filter"], "2 matching airports")
+        self.assertEqual([step["tool"] for step in job["result"]["steps"]],
+                         ["ledger.read", "mission.plan", "airport.filter", "distance.rank", "observation.match", "evidence.check"])
+
+    def test_a_resumed_run_recomputes_the_same_near_miss_group_and_stores_none_of_it(self):
+        import service
+        self.band_airports()
+        with mock.patch.object(self.ws, "_checkpoint", wraps=self.ws._checkpoint) as wrote:
+            single = self.research()
+        self.assertEqual(single["status"], "ready", single.get("error"))
+        # Nothing about the near-miss group is stored for a resume: an evidence
+        # checkpoint lists in-range candidates only and has no new field.
+        evidence_checkpoints = [call.args[3] for call in wrote.call_args_list if call.args[3].get("stage") == "evidence"]
+        self.assertTrue(evidence_checkpoints)
+        for payload in evidence_checkpoints:
+            self.assertLessEqual(set(payload), self.CHECKPOINT_FIELDS)
+            self.assertLessEqual({item["code"] for item in payload["candidates"]}, {"I01", "I02"})
+        record = {"stage": "evidence",
+                  "adaptive": {"enabled": False, "widened": False, "attempts": [], "stop": "no_target"},
+                  "windows": [3, 6], "windowIndex": 0, "queried": ["I01", "I02"], "window": 3,
+                  "evidence": {"available": False}, "terminal": False,
+                  "candidates": [{"code": candidate["code"], "origin": candidate["origin"], "km": candidate["km"]}
+                                 for candidate in self.group(single, self.IN_RANGE)]}
+        with mock.patch.object(service, "AIRPORTS", self.airports):
+            queued = self.ws.enqueue({"title": "Near the limit", "origins": ["ORG"], "maxKm": 1000})
+        self.ws.db.execute("UPDATE research SET checkpoint=? WHERE id=?", (json.dumps(record), queued["id"]))
+        with mock.patch.object(service, "AIRPORTS", self.airports):
+            self.ws.tick()
+        resumed = self.ws.get(queued["id"])
+        self.assertEqual(resumed["status"], "ready", resumed.get("error"))
+        shape = lambda job: [(candidate["code"], candidate["km"], candidate["reason"], candidate["verdict"]["verdict"])
+                             for candidate in job["result"]["candidates"]]
+        # The resumed report repeats the near-miss group of the single pass, once each.
+        self.assertEqual(shape(resumed), shape(single))
+        codes = [candidate["code"] for candidate in resumed["result"]["candidates"]]
+        self.assertEqual(len(set(codes)), len(codes))
+
+    def test_a_brief_without_a_distance_still_admits_near_misses(self):
+        # Known limit (#407): compile_mission marks the default maxKm of 5000 as
+        # an explicit distance constraint, so such a brief has a band of 250 km too.
+        self.airport("D01", 5001)
+        self.airport("D02", 5250)
+        self.airport("D03", 5251)
+        job = self.research(maxKm=None)
+        self.assertEqual(job["status"], "ready", job.get("error"))
+        self.assertEqual([(candidate["code"], candidate["km"]) for candidate in self.group(job, self.NEAR_MISS)],
+                         [("D01", 5001), ("D02", 5250)])
+        self.assertEqual(self.group(job, self.NEAR_MISS)[0]["explanation"]["blocker"]["adjustment"]["to"], 5001)
 
 
 if __name__=="__main__":unittest.main()

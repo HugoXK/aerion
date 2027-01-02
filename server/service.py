@@ -68,6 +68,7 @@ from mission import (
     constraint_value,
     eligibility,
     explain_blocker,
+    near_miss_band,
     plan_mission,
     rank_by_evidence,
     scoped_observations,
@@ -3319,6 +3320,11 @@ class Workspace:
                 registry.invoke("entity.resolve", lambda: (origins, targets),
                                 outcome="%d origin(s), %d target(s)" % (len(origins), len([x for x in targets.values() if x])))
 
+            # Near-miss candidates (#407): the large, unvisited airports just
+            # beyond the distance limit. One pure function computes them on
+            # every run, fresh or resumed, and they stay apart from the
+            # in-range candidates, so no evidence is ever spent on them.
+            near_miss = near_miss_band(AIRPORTS, origins, visited, mission.get("constraints"), km)
             seeded = resume.get("candidates")
             if seeded:
                 candidates = []
@@ -3345,9 +3351,12 @@ class Workspace:
                                            "aircraft": "unknown", "schedule": "unknown", "price": "unknown"})
                     return result
                 candidates = registry.invoke("airport.filter", filter_airports,
-                                             outcome="filtered large, unvisited airports within %d km" % maximum)
+                                             outcome=("filtered large, unvisited airports within %d km; "
+                                                      "%d near-miss airports beyond the limit") % (maximum, len(near_miss)))
                 registry.invoke("distance.rank", lambda: candidates,
                                 outcome="evidence-weighted, then great-circle ascending")
+            # An airport the report already lists is never repeated as a near miss.
+            near_miss = [row for row in near_miss if row["code"] not in {c["code"] for c in candidates}]
             meta = json.loads((ROOT / "data/airports.metadata.json").read_text())
             adaptive = resume.get("adaptive") or {"enabled": bool(variant or airline), "widened": False,
                                                   "attempts": [], "stop": "no_target"}
@@ -3461,6 +3470,20 @@ class Workspace:
             brief = {"title": row["title"], "origins": list(origins), "maxKm": maximum,
                      "targetVariant": variant, "targetAirline": airline, "cabin": cabin,
                      "notes": req.get("notes", "")}
+            def near_miss_rows():
+                # A near-miss candidate takes the same checks and verdict as any
+                # candidate, and nothing else: no claim, no availability and no
+                # observation is built for it. Only the nearest one carries an
+                # explanation, whose proposed maxKm is the distance at which
+                # it would be admitted (#407).
+                rows = []
+                for row in near_miss:
+                    checks = constraint_checks(mission, row)
+                    item = dict(row, constraints=checks, verdict=candidate_verdict(mission, checks), claims=[])
+                    if not rows:
+                        item["explanation"] = explain_blocker(mission, checks, item, brief)
+                    rows.append(item)
+                return rows
             generated = now()
             def rank_candidates():
                 for candidate in candidates[:40]:
@@ -3489,7 +3512,8 @@ class Workspace:
                         {"status": "target_observed", "label": "目标机型/航司历史观测"} if seen.get("targetSegments")
                         else {"status": "route_observed", "label": "航段历史观测"} if seen.get("segments")
                         else {"status": "not_covered", "label": "未覆盖"})
-                return rank_by_evidence(candidates)[:12]
+                # The near-miss group follows the twelve in-range candidates.
+                return rank_by_evidence(candidates)[:12] + near_miss_rows()
             top = registry.invoke("candidate.rank", rank_candidates,
                                   outcome="ranked %d candidate(s); the report keeps 12" % len(candidates))
             claims = [claim for candidate in top for claim in candidate.get("claims", [])]

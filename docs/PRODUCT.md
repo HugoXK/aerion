@@ -723,6 +723,39 @@ this build does not understand is skipped rather than rejecting the
 report. The ranking rule and the level order are proposed defaults,
 pending Owner sign-off.
 
+#### Near-miss candidates (#407)
+
+A research report keeps up to twelve candidates within the distance limit
+and may end with up to three near-miss candidates: large, unvisited airports
+that lie just beyond that limit. The band is a tenth of the limit wide,
+rounded up to whole kilometres and never more than 250 km; with a limit of
+1000 km it runs from 1001 km to 1100 km. A near miss is measured from the
+nearest origin like any other candidate. An origin, an airport a confirmed
+flight already reached, or an airport more than 20000 km away is never a
+near miss. The nearest three are kept, ordered by distance and then by
+airport code; any further airport in the band is neither listed nor counted.
+
+A near-miss candidate is always ineligible and never selectable. It carries
+the distance check as violated, its own reason
+(`未到访的大型机场，略超出研究距离上限`) and no evidence: no observation is
+looked up for it, and no claim, route evidence or availability is built for
+it, so it appears in no selectable group. Only the nearest one carries a
+blocker explanation, whose proposed change raises `maxKm` to that airport's
+own distance; the second and third carry none. The `airport.filter` step
+counts only the airports within the limit and names the number of near
+misses after it. A resumed run recomputes the same group, so its report
+matches a single pass, and nothing about the group is stored for the resume.
+The in-range candidates, their order and their verdicts do not change when
+near misses are present; the report summary counts a near miss as an
+evaluated candidate.
+
+Known limit: the band is computed for every research whose mission carries
+an explicit distance constraint, and `compile_mission` marks the distance
+constraint explicit even when `maxKm` took its default of 5000 km. A brief
+that names no distance therefore gets a band of 250 km as well, capped at
+three airports. Restricting the band to a distance the traveller entered
+would be a contract change and is not part of #407.
+
 ### Keyboard-only release journey and accessibility gate (#161)
 
 A traveller who never touches a pointer can complete the whole research

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { blank, flight } from '../src/core.mjs';
 import { ArchiveController } from '../src/next/controller.mjs';
 import { createDomain } from '../src/next/production-domain.mjs';
-import { applyBatch, inspect } from '../src/next/inbox-plan.mjs';
+import { applyBatch, inspect, planTickets } from '../src/next/inbox-plan.mjs';
 
 const airports = new Map([['PVG', []], ['HKG', []]]);
 const outbound = { date: '2025-05-01', from: 'PVG', to: 'HKG', flightNumber: 'CX367' };
@@ -130,4 +130,36 @@ test('batch cabin proposals are editable and conflicting classes require a curre
   ticket.values.cabin = 'F';
   assert.throws(() => applyBatch(state, [ticket], airports), /review_required/);
   assert.deepEqual(issues([row({...outbound,cabin:'Z'})]), ['invalid']);
+});
+
+test('complementary tickets offer only blank details to the selected copy, without writing or selecting', () => {
+  const first = row({...outbound, cabin:'J', seat:'12C', status:'flown'}, false);
+  const second = row({...outbound, flightNumber:'CX0367', departureTime:'09:30'});
+  const third = row({...outbound, arrivalTime:'12:10'}, false);
+  const rows = [first,second,third];
+  const before = structuredClone(rows);
+  const old = flight({...outbound, cabin:'W', arrivalDate:'2025-05-03'}, airports);
+  const plans = planTickets(rows, [old], airports);
+  assert.deepEqual(plans[1].completion, {cabin:'J',seat:'12C',arrivalTime:'12:10'});
+  assert.equal(plans[0].completion, undefined);
+  assert.equal(plans[2].completion, undefined);
+  assert.deepEqual(rows, before);
+  const reviewed = row({...second.values,...plans[1].completion});
+  assert.deepEqual(issues([reviewed],[old]), ['conflict']);
+  assert.throws(() => applyBatch({...blank(), flights:[old]},[reviewed],airports), /review_required/);
+  assert.equal(old.cabin,'W');
+});
+
+test('ticket disagreements, missing identities and distinct segments never supply a combined update', () => {
+  const first = row({...outbound, seat:'12C'});
+  const other = {...outbound, cabin:'W'};
+  for (const change of [{seat:'9D'}, {from:'HKG',to:'PVG'}, {date:'2025-05-02'}, {flightNumber:''},
+    {flightNumber:'CX368'}, {seat:'not a seat'}]) {
+    const [plan] = planTickets([first,row({...other,...change},false)],[],airports);
+    assert.equal(plan.completion, undefined);
+  }
+  const [conflict] = planTickets([first,row({...other,seat:'9D'},false)],[],airports);
+  assert.deepEqual(conflict.disagreements,['seat']);
+  const [ambiguous] = planTickets([first,row(other,false)],[{...outbound,flightNumber:''}],airports);
+  assert.equal(ambiguous.completion, undefined);
 });

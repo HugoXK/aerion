@@ -889,6 +889,12 @@ navigation. The Capture panel itself offers only the Open approvals link.
 
 ### Review cabin suggestions
 
+When two tickets have the same dated flight number and airport pair,
+**Fill from matching tickets** previews missing fields on the selected
+copy or the first copy. Check the combined details and select the row
+again before saving. Different seat, cabin or schedule values block this
+shortcut. Original ticket rows remain available until closing the batch.
+
 In batch import the cabin is editable for each leg. Clear the suggestion
 to leave it unknown. A different cabin on an existing record requires an
 explicit choice. Comparison ignores flight number padding and understands

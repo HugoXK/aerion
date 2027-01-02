@@ -149,6 +149,21 @@ class CaptureTests(unittest.TestCase):
                                      departureTime="10:30", arrivalTime="08:00"))
         self.assertEqual(result["legs"], [{"flightNumber": "CX367", "from": "PVG", "to": "HKG", "seat": "14C"}])
 
+    def test_arrival_date_needs_local_evidence(self):
+        row = dict(flightNumber="CX881", date="2026-12-31", arrivalDate="2027-01-01")
+        for label in ("到达日期：2027年1月1日", "Arrival date: 2027-01-01", "Arr 1 Jan 2027", "抵達 2027/1/1"):
+            self.assertEqual(self.recognize("CX881 2026-12-31 " + label, row)["legs"], [row])
+        for extra in ("+1", "2027-01-01", "Arr 01/02/2027", "到达 1月1日", "\nCX880 Arrival 2027-01-01"):
+            result = self.recognize("CX881 2026-12-31 " + extra, row)
+            self.assertEqual(result["review"], [["arrivalDate"]])
+
+    def test_date_roles_cannot_be_swapped(self):
+        for label in ("出票日期", "Issued on", "Booking date", "Arrival", "抵达"):
+            result = self.recognize("CX881 " + label + ": 2026-12-31",
+                                    dict(flightNumber="CX881", date="2026-12-31", arrivalDate="2026-02-30"))
+            self.assertEqual(result["legs"], [{"flightNumber": "CX881"}])
+            self.assertEqual(result["review"], [["date", "arrivalDate"]])
+
     def test_repeated_number_needs_unique_day(self):
         text = "CX367 2026-05-01 12A\nCX367 2026-05-03 14C"
         result = self.recognize(text, dict(flightNumber="CX367", date="2026-05-01", seat="14C"),

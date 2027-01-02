@@ -223,9 +223,22 @@ async function nativeLedgerJourney(browser, url) {
     // session, and Back from it returns to the list with the typed search.
     const legId = await page.evaluate(() => JSON.parse(localStorage.getItem('aerion.v1')).flights[0].id);
     await page.getByRole('button', { name: 'Add flight' }).click();
+    const shortcuts = dialog.locator('.route-shortcuts');
+    await shortcuts.locator('summary').click();
+    await shortcuts.getByRole('button', { name:'Return HKG → PVG' }).click();
+    assert.equal(await field('from').inputValue(), 'HKG');
+    assert.equal(await field('to').inputValue(), 'PVG');
+    for (const key of ['flightNumber', 'seat', 'aircraftPlanned', 'departureTime', 'arrivalDate'])
+      assert.equal(await field(key).inputValue(), '');
+    assert.equal(await field('status').inputValue(), 'unknown');
+    await field('from').fill('');
+    assert.ok(await shortcuts.isHidden());
+    await field('to').fill('');
+    await shortcuts.locator('summary').click();
+    await shortcuts.getByRole('button', { name:'PVG → HKG', exact:true }).click();
     await dialog.locator('.flight-extras summary').click();
     for (const [name, value] of Object.entries({
-      date: '2025-01-01', from: 'PVG', to: 'HKG', flightNumber: 'CX0123', seat: '9B', note: 'window view',
+      date: '2025-01-01', flightNumber: 'CX0123', seat: '9B', note: 'window view',
     })) await field(name).fill(value);
     await save.click();
     const review = dialog.locator('.duplicate-review');

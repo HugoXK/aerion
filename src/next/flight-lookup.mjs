@@ -346,11 +346,13 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
     if (event.target === number || event.target === date ||
         ['from', 'to'].includes(event.target.name)) schedule();
   }
+  dialog.addEventListener('route-selected', schedule);
   dialog.addEventListener('input', edited);
   schedule();
   return () => {
     generation++;
     clearTimeout(timer);
+    dialog.removeEventListener('route-selected', schedule);
     dialog.removeEventListener('input', edited);
   };
 }

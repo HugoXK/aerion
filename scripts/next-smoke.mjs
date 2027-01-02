@@ -183,7 +183,9 @@ async function nativeLedgerJourney(browser, url) {
     };
     await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
     const documents = [];
+    let editorRequests = 0;
     page.on('request', request => {
+      if (new URL(request.url()).pathname.endsWith('/next/flight-editor.mjs')) editorRequests++;
       if (request.resourceType() === 'document') documents.push(new URL(request.url()).pathname);
     });
     await page.goto(url + '/next.html#/flights');
@@ -192,8 +194,11 @@ async function nativeLedgerJourney(browser, url) {
     const save = dialog.getByRole('button', { name: 'Save flight' });
     const row = page.locator('#view .row').filter({ hasText: 'CX123' });
     const edit = row.getByRole('button', { name: 'Edit' });
+    await page.getByRole('button', { name: 'Add flight' }).waitFor();
+    assert.equal(editorRequests, 0, 'opening Flights should not fetch the editor');
     await page.getByRole('button', { name: 'Add flight' }).click();
     await dialog.locator('.flight-extras summary').click();
+    assert.equal(editorRequests, 1, 'the first edit loads the editor once');
     for (const [name, value] of Object.entries({
       date: '2025-01-01', from: 'PVG', to: 'HKG', flightNumber: 'CX123', aircraftPlanned: 'A359',
       departureTime: '23:55', departureZone: 'Asia/Shanghai', arrivalDate: '2025-01-02',

@@ -12,7 +12,7 @@ const model = createServer(async (request, response) => {
   const legs = [{ from: 'PVG', to: 'HKG', flightNumber: 'CX367', date: '2025-05-01', status: 'flown' }];
   if (typeof requests.at(-1) === 'string') {
     if (requests.at(-1).includes('CX368')) {
-      legs[0] = { date: '2025-05-02', from: 'HKG', to: 'PVG', flightNumber: 'CX368' };
+      legs[0] = { date: '2025-05-02', from: 'HKG', to: 'PVG', flightNumber: 'CX368', cabin: 'J' };
     } else Object.assign(legs[0], { seat: '22A', cabin: 'W' });
     legs.push({ flightNumber: 'invalid' });
   }
@@ -96,7 +96,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '批量导入行程' }).click();
   const inbox = page.locator('dialog.travel-inbox');
-  const ticket = '2025-05-02 HKG PVG CX368';
+  const ticket = '2025-05-02 HKG PVG CX368 Business Class';
   await inbox.evaluate(root => {
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File(['invalid text'], 'broken.pdf', { type: 'application/pdf' }));
@@ -121,6 +121,7 @@ try {
   await inbox.locator('fieldset').nth(1).waitFor();
   assert.equal(requests.length, 5);
   assert.deepEqual(requests.slice(3), [ticket, ticket]);
+  assert.equal(await inbox.locator('[name=cabin]').first().inputValue(), 'J');
   const choices = inbox.getByRole('checkbox');
   await choices.first().check();
   assert.ok(await choices.nth(1).isDisabled());
@@ -134,9 +135,9 @@ try {
   await inbox.getByRole('button', { name: '粘贴文字' }).click();
   await inbox.getByRole('button', { name: '手动补一段' }).last().click();
   for (const [key, value] of Object.entries({
-    date: '2025-05-02', flightNumber: 'CX368', from: 'HKG', to: 'PVG', seat: '14A',
+    date: '2025-05-02', flightNumber: 'ｃｘ－０３６８', from: 'HKG', to: 'PVG', seat: '14A',
   })) await inbox.locator('[name=' + key + ']').fill(value);
-  const compare = inbox.locator('select');
+  const compare = inbox.locator('select:not([name])');
   await compare.waitFor();
   assert.ok(await choices.first().isDisabled());
   await compare.selectOption('replace');
@@ -152,6 +153,12 @@ try {
   await page.waitForLoadState("networkidle");
   await page.reload();
   await page.getByText(/CX368/).first().waitFor();
+  const record = page.locator('#view .row').filter({hasText:'CX368'});
+  await record.getByRole('button', {name:'编辑', exact:true}).click();
+  assert.equal(await dialog.locator('[name=cabin]').inputValue(), 'J');
+  assert.equal(await dialog.locator('[name=seat]').inputValue(), '15A');
+  assert.equal(await dialog.locator('[name=status]').inputValue(), 'unknown');
+  await dialog.getByRole('button', {name:'关闭',exact:true}).click();
   await page.getByRole('searchbox', { name: '搜索飞行档案' }).fill('CX368');
   await page.getByRole('button', { name: '导出航班日历' }).click();
   const calendar = page.locator('dialog.flight-calendar');

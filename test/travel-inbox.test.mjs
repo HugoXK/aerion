@@ -98,3 +98,36 @@ test('each conflicting value requires a fresh decision for the exact saved revis
   change.values.seat = '28C';
   assert.throws(() => applyBatch(state, [change], airports));
 });
+
+test('batch number comparison preserves display padding and handles numeric airline codes', () => {
+  for (const carrier of ['CX', 'AAL', '9C', 'B6']) {
+    const padded = row({...outbound, flightNumber: carrier + '－００１２'});
+    const short = row({...outbound, flightNumber: carrier + '12'});
+    const saved = applyBatch(blank(), [padded], airports).state.flights;
+    assert.equal(saved[0].flightNumber, carrier + '0012');
+    assert.deepEqual(issues([short], saved), ['duplicate']);
+    assert.deepEqual(issues([short, padded]), ['create', 'repeated']);
+    assert.throws(() => applyBatch(blank(), [short, padded], airports), /review_required/);
+    assert.deepEqual(issues([short], [...saved, {...saved[0], flightNumber:carrier+'12'}]), ['ambiguous']);
+  }
+  assert.deepEqual(issues([row({...outbound, flightNumber:'CX3-67'})]), ['number']);
+});
+
+test('batch cabin proposals are editable and conflicting classes require a current decision', () => {
+  const original = flight({...outbound, cabin:'W', status:'flown'}, airports);
+  const state = {...blank(), flights:[original]};
+  const ticket = row({...outbound, flightNumber:'CX0367', cabin:'J', status:'cancelled'});
+  const [plan] = inspect([ticket], state.flights, airports);
+  assert.deepEqual(plan.conflicts, ['cabin']);
+  assert.throws(() => applyBatch(state, [ticket], airports), /review_required/);
+  ticket.review = { pair: plan.pair, choices:{ cabin:'replace' } };
+  const result = applyBatch(state, [ticket], airports);
+  assert.equal(result.created, 0);
+  assert.equal(result.updated, 1);
+  const [updated] = result.state.flights;
+  assert.equal(updated.cabin,'J');
+  for (const key of ['id','flightNumber','status','experience','occurrence']) assert.equal(updated[key], original[key]);
+  ticket.values.cabin = 'F';
+  assert.throws(() => applyBatch(state, [ticket], airports), /review_required/);
+  assert.deepEqual(issues([row({...outbound,cabin:'Z'})]), ['invalid']);
+});

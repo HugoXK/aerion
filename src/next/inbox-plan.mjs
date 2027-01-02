@@ -1,7 +1,8 @@
+import { parseFlightNumber, numberIdentity } from './flight-number.mjs';
 import { flight } from '../core.mjs';
 import { applyUserEdit } from '../schema.mjs';
 
-export const fields = ['date', 'flightNumber', 'from', 'to', 'departureTime', 'arrivalDate', 'arrivalTime', 'seat'];
+export const fields = ['date', 'flightNumber', 'from', 'to', 'departureTime', 'arrivalDate', 'arrivalTime', 'seat', 'cabin'];
 const extras = fields.slice(4);
 const fail = code => { throw Object.assign(Error(code), { code }); };
 const route = leg => [leg.date, leg.from, leg.to].join('|');
@@ -24,14 +25,19 @@ export function inspect(rows, existing, airports) {
     }
     if (!input.date || !input.from || !input.to) return { kind: 'incomplete' };
     if (!airports.has(input.from) || !airports.has(input.to) || input.from === input.to) return { kind: 'airport' };
-    if (input.flightNumber && !/^(?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\d{1,4}$/.test(input.flightNumber))
-      return { kind: 'number' };
+    if (input.flightNumber) {
+      const parsed = parseFlightNumber(input.flightNumber);
+      if (!parsed) return { kind: 'number' };
+      input.flightNumber = parsed.code;
+    }
+    if (input.cabin && !['F','J','W','Y'].includes(input.cabin)) return { kind: 'invalid' };
     if (input.seat && !/^[1-9]\d{0,2}[A-Z]$/.test(input.seat)) return { kind: 'seat' };
     let leg;
     try { leg = flight(input, airports); } catch { return { kind: 'invalid' }; }
     if (fields.some(name => input[name] && leg[name] !== input[name])) return { kind: 'invalid' };
     const key = route(leg);
-    const possible = other => !other.flightNumber || !leg.flightNumber || other.flightNumber === leg.flightNumber;
+    const number = numberIdentity(leg.flightNumber);
+    const possible = other => !other.flightNumber || !number || numberIdentity(other.flightNumber) === number;
     const matches = (byRoute.get(key) || []).filter(possible);
     const batch = selected.get(key) || [];
     if (batch.some(possible)) return { kind: 'repeated' };

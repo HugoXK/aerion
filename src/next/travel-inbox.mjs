@@ -1,3 +1,4 @@
+import { CABIN_LABELS } from './flight-editor.mjs';
 import { fields, inspect } from './inbox-plan.mjs';
 import { checkedImageType, safeFileName } from './selection.mjs';
 import { redactText } from '../ingest.mjs';
@@ -42,11 +43,13 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
   const live = () => !closed && !signal.aborted && archive.epoch === epoch && archive.canWrite();
   const rows = () => entries.flatMap(entry => entry.rows);
   const label = {
-    date: say('出发日期', 'Departure date'), flightNumber: say('航班号', 'Flight number'),
+    cabin: say('舱位', 'Cabin'), date: say('出发日期', 'Departure date'), flightNumber: say('航班号', 'Flight number'),
     from: say('出发机场', 'From'), to: say('到达机场', 'To'), seat: say('座位', 'Seat'),
     departureTime: say('起飞时间', 'Departure time'), arrivalTime: say('到达时间', 'Arrival time'),
     arrivalDate: say('到达日期', 'Arrival date'),
   };
+  const display = (key, value) => key === 'cabin' && Object.hasOwn(CABIN_LABELS, value)
+    ? say(...CABIN_LABELS[value]) : value;
   const hint = {
     create: say('新增航段，乘机状态待确认', 'New flight, travel unconfirmed'),
     incomplete: say('请补充日期和两个机场。', 'Enter the date and both airports.'),
@@ -74,8 +77,8 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
             const field = make('label', label[key]);
             const select = make('select');
             select.append(new Option(say('请选择', 'Choose a value'), ''),
-              new Option(say('保留档案 · ', 'Keep saved · ') + plan.old[key], 'keep'),
-              new Option(say('采用票据 · ', 'Use ticket · ') + row.values[key], 'replace'));
+              new Option(say('保留档案 · ', 'Keep saved · ') + display(key, plan.old[key]), 'keep'),
+              new Option(say('采用票据 · ', 'Use ticket · ') + display(key, row.values[key]), 'replace'));
             select.onchange = () => { row.review.choices[key] = select.value; update(); };
             field.append(select);
             row.compare.append(field);
@@ -114,8 +117,11 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     entry.rows.push(row);
     box.onchange = () => { row.checked = box.checked; update(); };
     for (const key of fields) {
-      const input = make('input'), wrap = make('label', label[key]);
-      input.type = /date/i.test(key) ? 'date' : /Time$/.test(key) ? 'time' : 'text';
+      const input = make(key === 'cabin' ? 'select' : 'input'), wrap = make('label', label[key]);
+      if (key === 'cabin') {
+        input.append(new Option(say('待确认', 'Unknown'), ''));
+        for (const [code, names] of Object.entries(CABIN_LABELS)) input.append(new Option(say(...names), code));
+      } else input.type = /date/i.test(key) ? 'date' : /Time$/.test(key) ? 'time' : 'text';
       input.name = key;
       input.value = values[key] || '';
       input.autocomplete = 'off';

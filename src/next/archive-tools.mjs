@@ -14,9 +14,12 @@ const fail = code => { throw Object.assign(new Error(code), { code }); };
 export const historyTemplate = () => '\uFEFF' +
   IMPORT_FIELDS.filter(key => !['id', 'status'].includes(key)).join(',') + '\r\n';
 
-export function openTable(bytes, encoding = 'utf-8') {
+export function openTable(bytes, encoding = 'utf-8', pasted = false) {
   if (!bytes.length || bytes.length > limit) fail('size');
-  const table = parseTable(new TextDecoder(encoding, { fatal: true }).decode(bytes));
+  const raw = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  const tabs = pasted && /^[^\r\n]*\t/.test(raw);
+  const source = pasted ? (tabs ? 'clipboard.tsv' : 'clipboard.csv') : 'import.csv';
+  const table = parseTable(raw, tabs ? '\t' : ',');
   if (!table.rows.length || table.rows.length > LIMITS.flights ||
       table.headers.length > 256 || table.headers.some(h => !h)) fail('shape');
   const hash = sha256Hex(bytes);
@@ -27,7 +30,7 @@ export function openTable(bytes, encoding = 'utf-8') {
       if (new Set(Object.values(mapping)).size !== keys.length ||
           keys.some(k => !IMPORT_FIELDS.includes(k) || !table.headers.includes(mapping[k])) ||
           REQUIRED_FIELDS.some(k => !Object.hasOwn(mapping, k))) fail('mapping');
-      const plan = previewImport(state.flights, table, airports, { mapping, source: 'import.csv' });
+      const plan = previewImport(state.flights, table, airports, { mapping, source });
       if (plan.flights.length > LIMITS.flights) fail('capacity');
       const summary = {
         adapter: plan.adapter, added: plan.added, updated: plan.updated, duplicates: plan.duplicates,
@@ -182,8 +185,8 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
       downloadText('aerion-before-restore.private.json', JSON.stringify(state, null, 2))));
     result.append(button(say('替换本机档案', 'Replace browser archive'), () => submit(review, n, true)));
   };
-  const showCSV = (bytes, n) => {
-    const table = openTable(bytes, encoding.value);
+  const showCSV = (bytes, n, pasted = false) => {
+    const table = openTable(bytes, pasted ? 'utf-8' : encoding.value, pasted);
     const fields = new Map();
     const options = append(el('details'), el('summary', say('调整列映射', 'Map columns')));
     const grid = el('div', undefined, 'archive-fields');
@@ -250,11 +253,36 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
     mapping.append(options);
     preview();
   };
-  const read = async () => {
-    const n = ++generation;
+  const sheet = el('textarea');
+  sheet.rows = 5;
+  sheet.autocomplete = 'off';
+  sheet.spellcheck = false;
+  const resetPreview = () => {
     mapping.replaceChildren();
     result.replaceChildren();
     notice.textContent = '';
+    return ++generation;
+  };
+  const editSheet = () => {
+    input.value = '';
+    encoding.disabled = !!sheet.value;
+    return resetPreview();
+  };
+  sheet.oninput = editSheet;
+  const paste = append(el('details'),
+    el('summary', say('从表格粘贴', 'Paste from spreadsheet')),
+    append(el('label', say('连同表头一起粘贴，列之间用制表符或逗号分隔。', 'Include column headers. Use tabs or commas between cells.')), sheet),
+    button(say('预览粘贴内容', 'Preview pasted rows'), () => {
+      if (!current(generation)) return;
+      const n = editSheet();
+      try {
+        if (sheet.value.length > limit) fail('size');
+        showCSV(new TextEncoder().encode(sheet.value), n, true);
+      } catch (error) { report(error); }
+    }));
+  const read = async () => {
+    sheet.value = '';
+    const n = resetPreview();
     const file = input.files[0];
     if (!file) return;
     const json = /\.json$/i.test(file.name);
@@ -283,6 +311,7 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
     ...(local ? [button(say('导出私密 ZIP（含附件）', 'Export private ZIP with files'), exportAll)] : []),
     append(el('label', local ? 'CSV / JSON · 5 MB · ZIP 128 MiB' : 'CSV · 5 MB'), input),
     append(el('label', say('CSV 编码', 'CSV encoding')), encoding),
+    paste,
     ...(local && previousStore ? [append(el('details'),
       el('summary', say('上一次保存前的副本', 'Previous browser backup')),
       el('p', say('自动副本不含个人记忆、实体事实和附件文件。恢复会替换当前档案，请先下载当前备份。',
@@ -296,6 +325,7 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
         if (!current(generation) || !archive.canRestore()) return;
         const n = ++generation;
         input.value = '';
+        sheet.value = '';
         encoding.disabled = false;
         mapping.replaceChildren();
         result.replaceChildren();

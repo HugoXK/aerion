@@ -259,6 +259,7 @@ try {
   await fill.click();
   const together = page.getByRole('button',{name:'一起核对这些航段'});
   await together.click();
+  await inbox.locator("fieldset").nth(1).waitFor();
   assert.equal(await inbox.locator('fieldset').count(),2);
   assert.equal(await inbox.locator('input[type=file]').count(),0);
   assert.ok(!(await choices.first().isChecked()));

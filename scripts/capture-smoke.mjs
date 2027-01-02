@@ -197,6 +197,7 @@ try {
   await inbox.waitFor({ state: 'detached' });
   await page.getByText(/已新增 1 段/).first().waitFor();
   await page.goto(node.url + '/#/today');
+  await page.waitForLoadState('networkidle');
   await page.reload();
   await page.locator('.boarding').filter({hasText:'CX369'}).waitFor();
   await page.goto(node.url + '/#/flights');

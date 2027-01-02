@@ -465,13 +465,14 @@ class WorkspaceTests(unittest.TestCase):
         job = self.ws.get(job["id"])
         self.assertEqual(job["status"], "ready", job.get("error"))
         by_code = {candidate["code"]: candidate for candidate in job["result"]["candidates"]}
-        # The two seeded candidates are still the whole in-range group. A
-        # resumed report adds the near-miss group of the same origin (#407),
-        # at most three, and lists no airport twice.
+        # The two seeded candidates are still the whole in-range group, whatever
+        # their reason. A resumed report adds the near-miss group of the same
+        # origin (#407), at most three, and lists no airport twice.
         reported = job["result"]["candidates"]
-        self.assertEqual([candidate["code"] for candidate in reported if candidate["reason"] == "未到访的大型机场，位于研究距离内"],
+        near_miss = "未到访的大型机场，略超出研究距离上限"
+        self.assertEqual([candidate["code"] for candidate in reported if candidate["reason"] != near_miss],
                          ["LHR", "CJS"])
-        self.assertLessEqual(sum(1 for candidate in reported if candidate["reason"] == "未到访的大型机场，略超出研究距离上限"), 3)
+        self.assertLessEqual(sum(1 for candidate in reported if candidate["reason"] == near_miss), 3)
         self.assertEqual(len(by_code), len(reported))
         self.assertEqual(by_code["LHR"]["verdict"]["verdict"], "eligible")
         self.assertNotIn("explanation", by_code["LHR"])

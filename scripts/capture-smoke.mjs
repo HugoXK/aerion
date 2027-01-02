@@ -35,6 +35,22 @@ try {
   page.on('request', request => {
     if (request.url().includes('classic.html')) errors.push(request.url());
   });
+  await page.goto(node.url + '/#/today');
+  await page.locator('.boarding').getByRole('button',{name:'添加航班',exact:true}).click();
+  const quickEditor = page.locator('dialog.leg-editor');
+  await quickEditor.getByRole('button',{name:'关闭',exact:true}).click();
+  const assistant = page.locator('.composer input');
+  await assistant.fill('帮我比较 CX367 和 MU5101');
+  assert.equal(await page.locator('.quick-flight').isVisible(),false);
+  await assistant.fill('２０９０年５月２日 ｃｘ－０３６７');
+  await page.getByRole('button',{name:/添加航班 CX0367.*2090-05-02/}).click();
+  assert.equal(await quickEditor.locator('[name=date]').inputValue(),'2090-05-02');
+  assert.equal(await quickEditor.locator('[name=status]').inputValue(),'scheduled');
+  assert.equal(await quickEditor.locator('[name=flightNumber]').inputValue(),'CX0367');
+  assert.equal(await quickEditor.locator('[name=seat]').isVisible(),false);
+  await quickEditor.getByRole('button',{name:'关闭',exact:true}).click();
+  assert.equal(requests.length,0);
+  await assistant.fill('');
   await page.goto(node.url + '/#/capture');
   const fill = page.getByRole('button', { name: '智能填表', exact: true });
   const review = page.getByRole('button', { name: /核对并填写.*CX367/ });

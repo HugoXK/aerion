@@ -696,6 +696,9 @@ function today(s) {
     state: currentState,
     selection,
     selectionOwner: selectionForHome(),
+    startFlight: writable() && !archive.preview ? (fields, saved) => {
+      if (writable() && !archive.preview) return flightEditor(null, fields, saved, null, true);
+    } : null,
     canRecognize: !!recognitionTools(),
     reviewText,
     attachFile: capabilities.attachments && archive.canManageFiles() && (async (record, trigger, feedback, fallback) => {
@@ -1015,13 +1018,13 @@ function recognitionTools() {
   };
 }
 
-async function flightEditor(leg = null, suggestion = null, saved = null, draft = null) {
+async function flightEditor(leg = null, suggestion = null, saved = null, draft = null, quick = false) {
   const signal = pageScope.signal, owner = archive, epoch = owner.epoch;
   const isCurrent = () => !signal.aborted && archive === owner && owner.epoch === epoch;
   try {
     const { openFlightEditor } = await import('./flight-editor.mjs');
     if (!isCurrent() || view.querySelector('dialog.leg-editor[open]')) return;
-    openFlightEditor({ leg, suggestion, saved, draft, locale, owner, mode: session.mode, signal, epoch,
+    openFlightEditor({ leg, suggestion, saved, draft, quick, locale, owner, mode: session.mode, signal, epoch,
       isCurrent, writable: writable(), airports, airportNames, loadRegistries, nodeRequest, view, el, append, button, t, status });
   } catch {
     if (isCurrent()) status(locale === 'en' ? 'Could not open the flight editor. Try again.' : '未能打开航班编辑器，请重试。', true);

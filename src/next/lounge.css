@@ -1684,3 +1684,5 @@ body[data-scene='night']:after {
 .flight-suggestions:empty { display: none; }
 .passport-identity { align-items: end; }
 .passport-identity label { display: grid; gap: 6px; }
+
+.copilot .quick-flight { min-height: 44px; margin-block: 8px; padding-inline: 14px; cursor: pointer; }

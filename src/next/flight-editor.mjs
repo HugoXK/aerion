@@ -1,7 +1,7 @@
 import { parseFlightNumber } from './flight-number.mjs';
 // Flight details are read-only. The editor submits reviewed changes through
 // the archive controller. Both surfaces load on demand.
-import { localDayOf } from './next-flight.mjs';
+import { bookingStatus, localDayOf } from './next-flight.mjs';
 import { isConfirmed, equipmentChanged } from '../domain/semantics.mjs';
 
 // The editor's field labels in the editor's order. A control that moves into
@@ -327,10 +327,11 @@ export function openFlightEditor({
     }
     date.closest('label').after(days);
   }
-  let explicit = !compact;
+  let explicit = Boolean(leg || draft || suggestion?.status);
+  if (!explicit) state.value = bookingStatus(date.value, localDayOf());
   state.onchange = () => { explicit = true; };
   date.onchange = () => {
-    if (!explicit) state.value = date.value && date.value <= localDayOf() ? 'unknown' : 'scheduled';
+    if (!explicit) state.value = bookingStatus(date.value, localDayOf());
   };
   field(route, 'from', '出发机场 IATA', 'From (IATA)');
   field(route, 'to', '到达机场 IATA', 'To (IATA)');

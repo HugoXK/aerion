@@ -183,6 +183,23 @@ try {
   assert.match(ics, /CX368/);
   assert.match(ics, /DTSTART;VALUE=DATE:20250502/);
   assert.doesNotMatch(ics, /CX367|VALARM|12A|15A/);
+  await page.goto(node.url + '/#/capture');
+  await page.getByRole('button', { name: '批量导入行程' }).click();
+  await inbox.getByRole('button', { name: '粘贴文字' }).click();
+  await inbox.getByRole('button', { name: '手动补一段' }).last().click();
+  for (const [key, value] of Object.entries({
+    date: '2090-05-02', flightNumber: 'CX369', from: 'PVG', to: 'HKG',
+  })) await inbox.locator('[name=' + key + ']').fill(value);
+  await inbox.getByText(/加入计划行程/).waitFor();
+  await choices.first().check();
+  page.once('dialog', d => d.accept());
+  await inbox.getByRole('button', { name: /保存所选航段/ }).click();
+  await inbox.waitFor({ state: 'detached' });
+  await page.getByText(/已新增 1 段/).first().waitFor();
+  await page.goto(node.url + '/#/today');
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  await page.locator('.boarding').filter({hasText:'CX369'}).waitFor();
   await page.goto(node.url + '/#/bad%2Fhash');
   await page.getByText('未找到页面').waitFor();
   assert.deepEqual(errors, []);

@@ -1,6 +1,6 @@
 import { numberIdentity as identity } from './flight-number.mjs';
 import { flight } from '../core.mjs';
-import { zoneValid } from './next-flight.mjs';
+import { bookingStatus, localDayOf, zoneValid } from './next-flight.mjs';
 
 // Dated operator data can corroborate a flight, never its passengers.
 const fillable = ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'departureTime', 'arrivalTime', 'arrivalDate', 'departureZone', 'arrivalZone',
@@ -44,7 +44,7 @@ export function addOccurrences(state, items, airports) {
   const legs = items.map(item => {
     if (item.date !== items[0].date || item.flightNumber !== items[0].flightNumber || !item.flightNumber ||
         !item.source || item.operation === 'cancelled') throw Error('Different itinerary');
-    const values = { date: item.date, flightNumber: item.flightNumber, status: 'unknown' };
+    const values = { date: item.date, flightNumber: item.flightNumber, status: bookingStatus(item.date, localDayOf()) };
     for (const key of fillable) if (item[key]) values[key] = item[key];
     const leg = flight(values, airports);
     const key = [leg.date, identity(leg.flightNumber), leg.from, leg.to].join('|');

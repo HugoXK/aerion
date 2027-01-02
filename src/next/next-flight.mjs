@@ -122,6 +122,11 @@ export function resolveDeparture(leg) {
   };
 }
 
+// A future booking can enter Today without claiming the passenger flew.
+export function bookingStatus(date, today) {
+  return isDate(date) && date > today ? 'scheduled' : 'unknown';
+}
+
 export function localDayOf(value = new Date()) {
   const date = value instanceof Date ? value : new Date(value);
   return [

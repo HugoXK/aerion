@@ -22,6 +22,8 @@ from mission import (
     constraint_mutations,
     eligibility,
     explain_blocker,
+    near_miss_band,
+    near_miss_band_width,
     plan_mission,
     rank_by_evidence,
     scoped_observations,
@@ -611,3 +613,123 @@ class BlockerExplanationTests(unittest.TestCase):
                                         [check("LHR", "satisfied")], "LHR")["outcome"], "qualifies")
         own = [{key: value for key, value in check("LHR", "satisfied").items() if key != "candidateCode"}]
         self.assertEqual(compare_replan(blocked, own, "LHR")["outcome"], "qualifies")
+
+
+class NearMissBandTests(unittest.TestCase):
+    """The near-miss band (#407): large, unvisited airports just beyond an explicit distance limit."""
+
+    LIMIT = 1000
+
+    def setUp(self):
+        # Airport rows sit on a number line and the test distance is the
+        # difference of their first coordinates, so a boundary is hit exactly.
+        self.airports = {}
+        self.origins = ["AAA"]
+        self.at("AAA", 0)
+
+    def at(self, code, position, kind="large_airport"):
+        row = [code, code + " Airport", position, 0.0, "Testland", kind]
+        self.airports[code] = row
+        return row
+
+    @staticmethod
+    def distance(a, b):
+        return abs(a[2] - b[2])
+
+    @staticmethod
+    def limit(value, op="lte", provenance="explicit"):
+        return [{"id": "distance", "kind": "distance", "op": op, "value": value,
+                 "hard": True, "provenance": provenance}]
+
+    def band(self, constraints=None, origins=None, visited=()):
+        return near_miss_band(self.airports, self.origins if origins is None else origins, set(visited),
+                              self.limit(self.LIMIT) if constraints is None else constraints, self.distance)
+
+    def test_the_band_starts_after_the_limit_and_ends_at_its_width(self):
+        for code, position in [("IN99", 999), ("AT00", 1000), ("IN01", 1001), ("AT10", 1100), ("OUT1", 1101)]:
+            self.at(code, position)
+        # 1000 km is still inside the limit; 1100 km, a tenth beyond it, is the last near miss.
+        self.assertEqual([row["code"] for row in self.band()], ["IN01", "AT10"])
+
+    def test_the_band_is_a_tenth_of_the_limit_rounded_up_and_capped_at_250_km(self):
+        self.assertEqual([near_miss_band_width(limit) for limit in (101, 1000, 2500, 3000, 20000)],
+                         [11, 100, 250, 250, 250])
+        # 101 km: the rounded-up width of 11 km admits 112 km and refuses 113 km.
+        self.at("L112", 112)
+        self.at("L113", 113)
+        self.assertEqual([row["code"] for row in self.band(self.limit(101))], ["L112"])
+        # 3000 km: a tenth would be 300 km; the band stops 250 km beyond the limit.
+        self.at("L3250", 3250)
+        self.at("L3251", 3251)
+        self.assertEqual([row["code"] for row in self.band(self.limit(3000))], ["L3250"])
+
+    def test_a_near_miss_beyond_the_largest_accepted_distance_is_dropped(self):
+        # 19900 + 250 reaches past MAX_DISTANCE_KM; no brief can admit more than that.
+        self.at("L20000", 20000)
+        self.at("L20001", 20001)
+        self.assertEqual([row["code"] for row in self.band(self.limit(19900))], ["L20000"])
+
+    def test_at_most_three_near_misses_are_kept_nearest_first_then_by_code(self):
+        for code, position in [("IN99", 980), ("L1050", 1050), ("L1020", 1020), ("Z1020", 1020), ("L1090", 1090)]:
+            self.at(code, position)
+        # Four airports lie in the band. The nearest three are kept, the equally
+        # far ones in code order; L1090 is neither listed nor counted.
+        self.assertEqual([row["code"] for row in self.band()], ["L1020", "Z1020", "L1050"])
+        self.assertEqual(len(self.band()), 3)
+
+    def test_only_large_unvisited_airports_enter_the_band(self):
+        self.at("L1050", 1050)
+        self.at("M1080", 1080, kind="medium_airport")
+        self.at("L1070", 1070)
+        self.at("L1060", 1060)
+        # A confirmed passenger experience proves a visit; a scheduled leg does not.
+        visited = confirmed_visited([{"from": "AAA", "to": "L1070", "status": "flown"},
+                                     {"from": "AAA", "to": "L1060", "status": "scheduled"}])
+        self.assertEqual([row["code"] for row in self.band(visited=visited)], ["L1050", "L1060"])
+
+    def test_a_near_miss_is_measured_from_the_nearest_origin_and_is_never_an_origin(self):
+        self.at("BBB", 1000)
+        self.at("L2050", 2050)
+        self.at("L1105", 1105)
+        # L2050 is 2050 km from AAA but 1050 km from BBB, so it is a near miss of BBB.
+        # L1105 is 1105 km from AAA but 105 km from BBB, so it is inside the limit.
+        self.assertEqual([(row["code"], row["origin"], row["km"]) for row in self.band(origins=["AAA", "BBB"])],
+                         [("L2050", "BBB", 1050)])
+        self.assertEqual(self.band(origins=[]), [])
+
+    def test_no_band_without_an_explicit_distance_upper_limit(self):
+        self.at("L1050", 1050)
+        origin_only = [{"id": "origin", "kind": "origin", "op": "in", "value": ["AAA"],
+                        "hard": True, "provenance": "explicit"}]
+        cases = [[],
+                 self.limit(1000, provenance="default"),
+                 self.limit(1000, provenance="inferred"),
+                 self.limit(1000, op="gte"),
+                 self.limit(1000, op="between"),
+                 self.limit(1000.5),
+                 self.limit(True),
+                 origin_only]
+        for constraints in cases:
+            with self.subTest(constraints=constraints):
+                self.assertEqual(self.band(constraints), [])
+        self.assertEqual(near_miss_band(self.airports, self.origins, set(), None, self.distance), [])
+
+    def test_every_compiled_mission_carries_an_explicit_distance_limit(self):
+        # Known limit, recorded on purpose: compile_mission marks the distance
+        # constraint explicit even when maxKm took its default of 5000, so every
+        # freshly compiled mission has a band, capped at three airports.
+        self.at("L5050", 5050)
+        self.at("L5251", 5251)
+        mission = compile_mission({"title": "Default distance", "origins": ["AAA"]})
+        distance = next(item for item in mission["constraints"] if item["kind"] == "distance")
+        self.assertEqual((distance["op"], distance["value"], distance["provenance"]), ("lte", 5000, "explicit"))
+        rows = near_miss_band(self.airports, ["AAA"], set(), mission["constraints"], self.distance)
+        self.assertEqual([row["code"] for row in rows], ["L5050"])
+
+    def test_a_near_miss_row_has_the_fields_of_an_in_range_candidate_and_its_own_reason(self):
+        self.at("L1050", 1050)
+        before = json.loads(json.dumps(self.airports))
+        self.assertEqual(self.band(), [{"code": "L1050", "name": "L1050 Airport", "country": "Testland",
+                                        "origin": "AAA", "km": 1050, "reason": "未到访的大型机场，略超出研究距离上限",
+                                        "aircraft": "unknown", "schedule": "unknown", "price": "unknown"}])
+        self.assertEqual(self.airports, before)

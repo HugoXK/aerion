@@ -705,6 +705,83 @@ def explain_blocker(mission, checks, candidate, brief):
     return explanation
 
 
+NEAR_MISS_BAND_SHARE = 10  # the band is a tenth of the distance limit, rounded up to whole kilometres
+NEAR_MISS_BAND_CEILING_KM = 250  # ...and never wider than this
+NEAR_MISS_LIMIT = 3  # at most this many near-miss candidates in one report
+NEAR_MISS_REASON = "未到访的大型机场，略超出研究距离上限"
+
+
+def near_miss_band_width(limit):
+    """Width in km of the near-miss band beyond a distance ``limit`` (#407).
+
+    A tenth of the limit, rounded up and capped at ``NEAR_MISS_BAND_CEILING_KM``.
+    The arithmetic is integer arithmetic, so no floating-point residue can
+    round a width up by one.
+    """
+    return min(-(-int(limit) // NEAR_MISS_BAND_SHARE), NEAR_MISS_BAND_CEILING_KM)
+
+
+def _explicit_distance_limit(constraints):
+    """The value of the first explicit ``distance`` upper limit, or ``None``.
+
+    Only ``kind == "distance"`` with the operator ``lte``, the provenance
+    ``explicit`` and a whole-number value is a limit a near-miss band can sit
+    beyond. A lower bound, a range or an inferred or default limit is not.
+    """
+    for item in constraints or []:
+        value = item.get("value") if isinstance(item, dict) else None
+        if (isinstance(item, dict) and item.get("kind") == "distance" and item.get("op") == "lte"
+                and item.get("provenance") == "explicit"
+                and isinstance(value, int) and not isinstance(value, bool)):
+            return value
+    return None
+
+
+def near_miss_band(airports, origins, visited, constraints, distance):
+    """Return the large, unvisited airports just beyond an explicit distance limit (#407).
+
+    Pure: no I/O, no clock, no network. ``airports`` maps a code to the row
+    the distance reads (``code, name, lat, lon, country, type``) and
+    ``distance(a, b)`` is the great-circle helper the in-range filter uses,
+    so a near-miss candidate is measured exactly like an in-range one: from
+    the nearest origin.
+
+    The band exists only for a mission that carries an explicit ``distance``
+    upper limit (``_explicit_distance_limit``); any other mission, or no
+    known origin at all, yields ``[]``. A candidate is a large airport
+    (``a[5] == "large_airport"``) that is neither an origin nor confirmed
+    visited, and whose distance lies in
+    ``limit < km <= limit + near_miss_band_width(limit)``. A distance beyond
+    ``MAX_DISTANCE_KM`` is dropped, because no brief can raise the limit far
+    enough to admit it.
+
+    The rows are ordered by ``(km, code)`` and cut to ``NEAR_MISS_LIMIT``, so
+    the airports beyond that count are never listed nor counted. Each row
+    carries the fields of an in-range candidate and the near-miss reason of
+    its own; the eligibility checks are left to the report, which runs the
+    same ``constraint_checks`` and ``candidate_verdict`` as for any candidate.
+    """
+    limit = _explicit_distance_limit(constraints)
+    known = [code for code in (origins or []) if code in airports]
+    if limit is None or not known:
+        return []
+    upper = limit + near_miss_band_width(limit)
+    rows = []
+    for airport in airports.values():
+        if airport[5] != "large_airport" or airport[0] in (origins or ()) or airport[0] in (visited or ()):
+            continue
+        # Measured like filter_airports: the nearest origin decides.
+        origin = min(known, key=lambda code: distance(airports[code], airport))
+        travel = distance(airports[origin], airport)
+        if not limit < travel <= upper or travel > MAX_DISTANCE_KM:
+            continue
+        rows.append({"code": airport[0], "name": airport[1], "country": airport[4], "origin": origin,
+                     "km": travel, "reason": NEAR_MISS_REASON,
+                     "aircraft": "unknown", "schedule": "unknown", "price": "unknown"})
+    rows.sort(key=lambda row: (row["km"], row["code"]))
+    return rows[:NEAR_MISS_LIMIT]
+
+
 def compare_replan(blocked, newChecks, candidateCode):
     """Compare one blocked check with the checks of a re-plan.
 

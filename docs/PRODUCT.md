@@ -723,6 +723,40 @@ this build does not understand is skipped rather than rejecting the
 report. The ranking rule and the level order are proposed defaults,
 pending Owner sign-off.
 
+#### Blocker explanation (#230)
+
+When an option in a research report cannot be selected, Atelier states
+why in a control that opens and closes without sending a request. The
+report carries an explanation for each option that does not qualify or
+still needs proof, and the control repeats only what the node stated:
+the constraint that keeps the option out, the single change proposed
+when there is one, the stored reason, and the other required constraints
+that are not met. The other constraints are listed in the order the
+report gives them, which is not a priority. Every reader of the report
+sees the explanation, a read-only viewer included. Opening, reading and
+closing the control writes nothing.
+
+A change is proposed for the distance limit only, as the smallest
+whole-kilometre limit at which the same option passes the distance
+check. The known limits are stated here.
+
+- No budget is proposed while a price is unknown, and no date, currency
+  or cabin difference is ever proposed.
+- A research request that carries a destination gets the blocker
+  explained and no proposed change. The Atelier research form has no
+  destination field. A destination reaches a request when the local
+  model is enabled and names one in the research draft, or when a
+  client sends one directly. How often that happens is Unknown.
+- MissionSpec v1 gives a traveller no way to mark a constraint as
+  non-negotiable, the distance limit included. Every other constraint of
+  the original research is protected: a proposal is withheld when
+  anything but the distance limit would change.
+- A fresh report does not include an airport that only narrowly misses
+  the distance limit today. In production the control therefore states a
+  missing proof or a destination blocker, and a proposed distance change
+  is reachable only in fixtures and resumed runs. Admission of a bounded
+  band of near-miss airports is tracked in #407.
+
 ### Keyboard-only release journey and accessibility gate (#161)
 
 A traveller who never touches a pointer can complete the whole research

@@ -889,6 +889,12 @@ navigation. The Capture panel itself offers only the Open approvals link.
 
 ### Review cabin suggestions
 
+In batch import the cabin is editable for each leg. Clear the suggestion
+to leave it unknown. A different cabin on an existing record requires an
+explicit choice. Comparison ignores flight number padding and understands
+full-width digits and a separator after the airline code. The stored number
+keeps its original padding when adding details to an existing flight.
+
 With model recognition enabled, Capture shows a proposed cabin before
 opening the editor. For pasted text the cabin must match an explicit name
 on the same flight. Booking letters alone do not qualify. Ambiguous or

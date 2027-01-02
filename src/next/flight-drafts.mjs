@@ -1,3 +1,4 @@
+import { numberIdentity } from './flight-number.mjs';
 // An inbox of explicitly saved form values. Nothing here writes an archive.
 import { EDIT_FIELDS } from './production-domain.mjs';
 
@@ -18,14 +19,11 @@ export function draftFields(input) {
   return fields;
 }
 
-function identity(value = '') {
-  return value.toUpperCase().replace(/\s/g, '').replace(/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])0+(?=\d)/, '$1');
-}
-
 function matchesFlight(fields) {
-  const from = identity(fields.from), to = identity(fields.to), number = identity(fields.flightNumber);
+  const from = fields.from.trim().toUpperCase(), to = fields.to.trim().toUpperCase();
+  const number = numberIdentity(fields.flightNumber);
   return leg => leg.date === fields.date && leg.from === from && leg.to === to &&
-    identity(leg.flightNumber) === number;
+    numberIdentity(leg.flightNumber) === number;
 }
 
 export function existingLeg(fields, flights) {

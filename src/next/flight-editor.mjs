@@ -1,3 +1,4 @@
+import { parseFlightNumber } from './flight-number.mjs';
 // Flight details are read-only. The editor submits reviewed changes through
 // the archive controller. Both surfaces load on demand.
 import { localDayOf } from './next-flight.mjs';
@@ -301,9 +302,8 @@ export function openFlightEditor({
   number.addEventListener('input', event => {
     if (event.isComposing) return;
     const clean = text => text.normalize('NFKC').toUpperCase().replace(/[\s\u2010\u2011\u2013-]/g, '');
-    if (!/^(?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s*[\u2010\u2011\u2013-]?\s*\d{1,4}$/i.test(number.value.normalize('NFKC').trim())) return;
-    const code = clean(number.value);
-    if (code === number.value) return;
+    const code = parseFlightNumber(number.value)?.code;
+    if (!code || code === number.value) return;
     const cursor = clean(number.value.slice(0, number.selectionStart)).length;
     number.value = code;
     number.setSelectionRange(cursor, cursor);

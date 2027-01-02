@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v96';
+const VERSION = 'aerion-shell-v97';
 
 const SHELL = [
   './',
@@ -90,6 +90,7 @@ const SHELL = [
   './next/inbox-plan.mjs',
   './next/travel-inbox.mjs',
   './next/controller.mjs',
+  './next/flight-number.mjs',
   './next/flight-lookup.mjs',
   './next/flight-editor.mjs',
   './next/editor-search.mjs',

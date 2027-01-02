@@ -1,3 +1,4 @@
+import { numberIdentity as identity } from './flight-number.mjs';
 import { flight } from '../core.mjs';
 import { zoneValid } from './next-flight.mjs';
 
@@ -5,7 +6,6 @@ import { zoneValid } from './next-flight.mjs';
 const fillable = ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'departureTime', 'arrivalTime', 'arrivalDate', 'departureZone', 'arrivalZone',
   'aircraftPlanned', 'aircraftActual', 'registration'];
 const normalize = value => value.trim().toUpperCase().replace(/ +/g, '');
-const identity = value => normalize(value).replace(/^([A-Z]{2,3}|[0-9][A-Z]|[A-Z][0-9])0+(?=[0-9])/, '$1');
 
 // Only offer a zone the traveller has already recorded consistently for
 // the same airport. A choice is never inferred from country or device time.

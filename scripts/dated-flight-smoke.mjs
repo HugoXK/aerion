@@ -48,9 +48,19 @@ try {
   await page.keyboard.type('K');
   assert.equal(await field('from').inputValue(), 'JFK');
   await field('from').fill('');
+  assert.equal(await field('seat').isVisible(), false);
+  const today = await field('date').inputValue();
+  assert.match(today, /^\d{4}-\d{2}-\d{2}$/);
+  await dialog.getByRole('button', {name:'明天', exact:true}).click();
+  assert.ok(await field('date').inputValue() > today);
+  assert.equal(await field('status').inputValue(), 'scheduled');
+  await dialog.getByRole('button', {name:'今天', exact:true}).click();
+  assert.equal(await field('date').inputValue(), today);
+  assert.equal(await field('status').inputValue(), 'unknown');
   if (!supplied) {
     await field('date').fill('2025-05-01');
-    await field('flightNumber').fill('AAL0001');
+    await field('flightNumber').fill('ａａｌ－０００１');
+    assert.equal(await field('flightNumber').inputValue(), 'AAL0001');
     const alternate = dialog.getByRole('button', { name: /改查航班 AA1.*JFK.*LAX/ });
     await alternate.waitFor();
     assert.equal(await field('flightNumber').inputValue(), 'AAL0001');
@@ -77,6 +87,7 @@ try {
     assert.equal(await choices.count(), 2);
     await dialog.getByRole('button', { name: /补充空白项.*06:00/ }).click();
     assert.equal(await field('registration').inputValue(), 'N117AN');
+    await dialog.locator('.flight-extras summary').click();
     await field('seat').fill('4C');
     await field('arrivalTime').fill('13:50');
     await dialog.getByRole('button', { name: /补充空白项.*09:00/ }).click();
@@ -87,7 +98,11 @@ try {
     assert.equal(await field('arrivalTime').inputValue(), '13:50');
     assert.equal(await field('seat').inputValue(), '4C');
     await field('arrivalTime').fill('');
+    await dialog.getByRole('button', {name:'昨天', exact:true}).click();
+    assert.equal(await field('aircraftPlanned').inputValue(), '');
+    assert.equal(await field('seat').inputValue(), '4C');
   }
+  if (supplied) await dialog.locator('.flight-extras summary').click();
   await field('date').fill('2025-05-01');
   await field('flightNumber').fill('AA1');
   await dialog.getByText(/已补齐空白项/).waitFor();
@@ -105,6 +120,8 @@ try {
   await field('flightNumber').fill('AA1');
   await dialog.getByText(/已补齐空白项/).waitFor();
   await field('registration').fill('N99999');
+  await dialog.locator('.flight-extras summary').click();
+  assert.equal(await field('registration').isVisible(), false);
   await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText('航段已保存。', { exact: true }).waitFor();
@@ -223,6 +240,7 @@ try {
     await field('flightNumber').fill('AA31');
     await field('from').fill('BOS');
     await field('to').fill('JFK');
+    await dialog.locator('.flight-extras summary').click();
     await field('departureTime').fill('09:30');
     await field('arrivalTime').fill('11:00');
     await field('arrivalDate').fill(day);
@@ -236,6 +254,7 @@ try {
     await field('flightNumber').fill('AA32');
     await dialog.getByText(/已补齐空白项/).waitFor();
     await field('status').selectOption('scheduled');
+    await dialog.locator('.flight-extras summary').click();
     await field('departureZone').fill('America/New_York');
     await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
     await dialog.waitFor({ state: 'detached' });

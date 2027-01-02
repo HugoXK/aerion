@@ -1024,9 +1024,16 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
   const controls = new Map();
   const problem = el('p', '', 'plan-warning');
   problem.setAttribute('role', 'alert');
-  const group = (zh, en) => {
+  const compact = !leg && !suggestion;
+  const extras = append(el('details', undefined, 'flight-extras'),
+    el('summary', say('更多信息 · 航司、时间、机型和座位', 'More details · Airlines, times, aircraft and seat')));
+  extras.open = !compact;
+  form.addEventListener('invalid', event => {
+    if (extras.contains(event.target)) extras.open = true;
+  }, true);
+  const group = (zh, en, parent = extras) => {
     const fieldset = append(el('fieldset'), el('legend', say(zh, en)));
-    form.append(fieldset);
+    parent.append(fieldset);
     return fieldset;
   };
   const field = (parent, name, zh, en, type = 'text', choices = null) => {
@@ -1037,7 +1044,7 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
     control.name = name;
     control.disabled = !editable;
     control.required = ['date', 'from', 'to', 'status'].includes(name);
-    control.value = leg?.[name] || suggestion?.[name] || (name === 'status' ? (suggestion ? 'unknown' : 'scheduled') : '');
+    control.value = leg?.[name] || suggestion?.[name] || (name === 'status' ? 'unknown' : '');
     if (name.endsWith('Zone')) control.placeholder = 'Asia/Shanghai';
     if (name === 'note') control.maxLength = 500;
     controls.set(name, control);
@@ -1047,23 +1054,52 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
     parent.append(append(el('label', say(zh, en)), search ? append(el('span', undefined, 'entity-combobox'), control) : control));
     return control;
   };
-  const route = group('航段', 'Journey');
-  field(route, 'flightNumber', '航班号', 'Flight number');
+  const route = group('航段', 'Journey', form);
+  const number = field(route, 'flightNumber', '航班号', 'Flight number');
+  number.autocapitalize = 'characters';
+  number.spellcheck = false;
+  // Only rewrite a complete flight number. Leave IME composition and
+  // unrelated text alone, and preserve the cursor during inline edits.
+  number.addEventListener('input', event => {
+    if (event.isComposing) return;
+    const clean = text => text.normalize('NFKC').toUpperCase().replace(/[\s\u2010\u2011\u2013-]/g, '');
+    if (!/^(?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s*[\u2010\u2011\u2013-]?\s*\d{1,4}$/i.test(number.value.normalize('NFKC').trim())) return;
+    const code = clean(number.value);
+    if (code === number.value) return;
+    const cursor = clean(number.value.slice(0, number.selectionStart)).length;
+    number.value = code;
+    number.setSelectionRange(cursor, cursor);
+  });
   const date = field(route, 'date', '出发日期', 'Departure date', 'date');
   const state = field(route, 'status', '状态', 'Status', 'select', [
     ['scheduled', say('计划', 'Scheduled')], ['flown', say('已乘坐', 'Flown')],
     ['cancelled', say('已取消', 'Cancelled')], ['diverted', say('备降', 'Diverted')],
     ['unknown', say('待确认', 'Unknown')],
   ]);
-  let explicit = !!leg || !!suggestion;
+  if (compact) {
+    date.value = localDayOf();
+    const days = el('div', undefined, 'entry-days');
+    for (const [offset, label] of [[-1, say('昨天', 'Yesterday')], [0, say('今天', 'Today')], [1, say('明天', 'Tomorrow')]]) {
+      days.append(button(label, () => {
+        const day = new Date();
+        day.setDate(day.getDate() + offset);
+        date.value = localDayOf(day);
+        for (const type of ['input', 'change']) date.dispatchEvent(new Event(type, { bubbles: true }));
+      }));
+    }
+    date.closest('label').after(days);
+  }
+  let explicit = !compact;
   state.onchange = () => { explicit = true; };
   date.onchange = () => {
     if (!explicit) state.value = date.value && date.value <= localDayOf() ? 'unknown' : 'scheduled';
   };
   field(route, 'from', '出发机场 IATA', 'From (IATA)');
   field(route, 'to', '到达机场 IATA', 'To (IATA)');
-  field(route, 'marketingCarrier', '销售航司代码', 'Marketing carrier code');
-  field(route, 'operatingCarrier', '实际承运航司代码', 'Operator code');
+  form.append(extras);
+  const carrier = group('航司', 'Airlines');
+  field(carrier, 'marketingCarrier', '销售航司代码', 'Marketing carrier code');
+  field(carrier, 'operatingCarrier', '实际承运航司代码', 'Operator code');
   const time = group('当地时间', 'Local times');
   field(time, 'departureTime', '出发时间', 'Departure time', 'time');
   field(time, 'departureZone', '出发时区', 'Departure zone');
@@ -1079,7 +1115,7 @@ function flightEditor(leg = null, suggestion = null, saved = null, draft = null)
     ['', say('未知', 'Unknown')], ['F', say('头等舱', 'First')], ['J', say('公务舱', 'Business')],
     ['W', say('超级经济舱', 'Premium economy')], ['Y', say('经济舱', 'Economy')],
   ]);
-  field(form, 'note', '私人备注', 'Private note', 'textarea');
+  field(extras, 'note', '私人备注', 'Private note', 'textarea');
   const values = () => Object.fromEntries(new FormData(form));
   const initial = JSON.stringify(values());
   const cancel = () => {
@@ -1441,7 +1477,7 @@ function flights(s) {
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
       ...(draftOnly ? [button(say('新建离线草稿', 'New offline draft'),
-        () => flightEditor(null, { date:localDayOf(), status:'unknown' }))] : []),
+        () => flightEditor())] : []),
       drafts, hint, summary, reverse, list,
     ),
   );
@@ -3577,7 +3613,7 @@ async function start() {
       status(locale === 'en' ? 'Opening your archive…' : '正在打开飞行档案…');
       await archive.load();
       if (getRoute().action === 'add' && (writable() || session.mode === 'mirror') && !archive.preview)
-        flightEditor(null, { date:localDayOf(), status:'unknown' });
+        flightEditor();
       if (sharing && getRoute().name === 'capture') {
         if (writable() && sharedText && !captureText && !archive.preview) {
           captureText = sharedText;

@@ -14,7 +14,7 @@ from service import (Workspace, DomainError, EMPTY, RESTORE_MARKER, write_export
                      build_identity_resolution, build_observation_coverage, build_observation_metrics,
                      build_observed_atlas, build_temporal_verdicts, build_observations, build_observations_months)
 from schema_runtime import SchemaError, SCHEMA_VERSION
-from mission import MissionError, compile_mission
+from mission import MissionError, compile_mission, NEAR_MISS_REASON
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):
@@ -248,10 +248,33 @@ class WorkspaceTests(unittest.TestCase):
         self.ws.tick();job=self.ws.get(job["id"])
         self.assertEqual(job["status"],"ready")
         result=job["result"]
-        levels=[candidate["availability"]["level"] for candidate in result["candidates"]]
+        # The near-miss band of #407 follows the in-range candidates and spends
+        # no evidence, so a band row carries no availability. Every other
+        # candidate still does: the report must not lose the field.
+        reported=result["candidates"]
+        band=[candidate for candidate in reported if candidate["reason"]==NEAR_MISS_REASON]
+        in_range=[candidate for candidate in reported if candidate["reason"]!=NEAR_MISS_REASON]
+        self.assertTrue(band,"the registry holds a large airport just beyond 400 km of PVG")
+        self.assertEqual([candidate["code"] for candidate in reported if "availability" not in candidate],
+                         [candidate["code"] for candidate in band])
+        self.assertTrue(all("availability" in candidate for candidate in in_range))
+        self.assertLessEqual(len(band),3)
+        self.assertEqual({candidate["code"] for candidate in band}&{candidate["code"] for candidate in in_range},set())
+        for candidate in band:
+            self.assertEqual(candidate["verdict"]["verdict"],"ineligible")
+            self.assertNotIn("availability",candidate)
+        # Only the nearest band row carries an explanation. It proposes the
+        # distance limit at that row's own whole-kilometre distance.
+        explained=[candidate["code"] for candidate in band if "explanation" in candidate]
+        self.assertEqual(explained,[candidate["code"] for candidate in band[:1]])
+        for candidate in band[:1]:
+            adjustment=candidate["explanation"]["blocker"]["adjustment"]
+            self.assertEqual((adjustment["field"],adjustment["to"]),("maxKm",candidate["km"]))
+            self.assertIsInstance(candidate["km"],int)
+        levels=[candidate["availability"]["level"] for candidate in in_range]
         order=[AVAILABILITY_LEVELS.index(level) for level in levels]
         self.assertEqual(order,sorted(order))
-        for candidate in result["candidates"]:
+        for candidate in in_range:
             availability=candidate["availability"]
             self.assertEqual(availability["version"],1)
             self.assertEqual(availability["direction"],"PVG->"+candidate["code"])
@@ -469,10 +492,9 @@ class WorkspaceTests(unittest.TestCase):
         # their reason. A resumed report adds the near-miss group of the same
         # origin (#407), at most three, and lists no airport twice.
         reported = job["result"]["candidates"]
-        near_miss = "未到访的大型机场，略超出研究距离上限"
-        self.assertEqual([candidate["code"] for candidate in reported if candidate["reason"] != near_miss],
+        self.assertEqual([candidate["code"] for candidate in reported if candidate["reason"] != NEAR_MISS_REASON],
                          ["LHR", "CJS"])
-        self.assertLessEqual(sum(1 for candidate in reported if candidate["reason"] == near_miss), 3)
+        self.assertLessEqual(sum(1 for candidate in reported if candidate["reason"] == NEAR_MISS_REASON), 3)
         self.assertEqual(len(by_code), len(reported))
         self.assertEqual(by_code["LHR"]["verdict"]["verdict"], "eligible")
         self.assertNotIn("explanation", by_code["LHR"])
@@ -1476,7 +1498,7 @@ class NearMissReportTests(unittest.TestCase):
 
     ORIGIN = ["ORG", "Origin Field", 0.0, 0.0, "Testland", "large_airport"]
     IN_RANGE = "未到访的大型机场，位于研究距离内"
-    NEAR_MISS = "未到访的大型机场，略超出研究距离上限"
+    NEAR_MISS = NEAR_MISS_REASON  # the reason that marks a band row
     CHECKPOINT_FIELDS = {"stage", "plan", "coverage", "candidates", "adaptive", "windows", "windowIndex",
                          "queried", "window", "evidence", "terminal", "toolCalls"}
 

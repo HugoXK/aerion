@@ -1135,6 +1135,15 @@ function flights(s) {
     );
     if (changes) summary.append(el('p', say('已记录机型变更 · ', 'Recorded aircraft changes · ') + changes));
   }
+  const review = el('details', undefined, 'journey-review');
+  review.hidden = true;
+  if (s.flights.length && writable() && !archive.preview) {
+    const scope = pageScope, owner = archive;
+    import('./journey-review.mjs').then(({mountReview}) => {
+      if (!scope.signal.aborted && owner === archive && owner.state === s)
+        mountReview({host:review, owner, scope, search:input, el, button, say, status, edit:leg => flightEditor(leg)});
+    }).catch(() => { if (!scope.signal.aborted) status(say('无法加载待核对行程。', 'Could not load trips for review.'), true); });
+  }
   const drafts = el('div');
   const draftOnly = session.mode === 'mirror';
   if (draftOnly || (writable() && !archive.preview)) {
@@ -1237,7 +1246,7 @@ function flights(s) {
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
       ...(draftOnly ? [button(say('新建离线草稿', 'New offline draft'),
         () => flightEditor())] : []),
-      drafts, hint, summary, reverse, list,
+      review, drafts, hint, summary, reverse, list,
     ),
   );
 }

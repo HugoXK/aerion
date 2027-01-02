@@ -974,6 +974,15 @@ Today and earlier dates stay unconfirmed. An explicit editor choice,
 a resumed draft or an existing record keeps its status. A plan can appear
 on Today without counting as a passenger experience.
 
+## Trips to review
+
+Open **Trips to review** in Flights to add an older unconfirmed booking
+to your plans or confirm a past flight individually. For a same-day flight,
+the shortcut requires an explicit arrival date, time and zone with a past
+arrival. Otherwise check the record directly. Dismiss the confirmation to
+leave it unchanged. Disputed, cancelled and diverted records are excluded.
+The confirmation records your statement, never independent evidence.
+
 ## Scheduled flight alerts
 
 With a writable connection to the node, Aerion checks the first 250

@@ -696,6 +696,8 @@ function today(s) {
     state: currentState,
     selection,
     selectionOwner: selectionForHome(),
+    importHistory: writable() && !archive.preview && !s.flights.length
+      ? importAction(locale === 'en' ? 'Import history' : '导入历史航班') : null,
     startFlight: writable() && !archive.preview ? (fields, saved) => {
       if (writable() && !archive.preview) return flightEditor(null, fields, saved, null, true);
     } : null,
@@ -1031,11 +1033,11 @@ async function flightEditor(leg = null, suggestion = null, saved = null, draft =
   }
 }
 
-function importAction() {
+function importAction(title) {
   const local = session.mode === 'static';
   const label = local ? (locale === 'en' ? 'Import or restore' : '导入或恢复档案') :
     (locale === 'en' ? 'Import CSV' : '导入 CSV');
-  return button(label, async () => {
+  return button(title || label, async () => {
     const signal = pageScope.signal, owner = archive;
     const { openArchiveTools } = await import('./archive-tools.mjs');
     if (!signal.aborted && owner === archive && writable() && !archive.preview)

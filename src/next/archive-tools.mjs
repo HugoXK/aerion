@@ -10,6 +10,10 @@ const pending = new WeakMap();
 const limit = 5 * 1024 * 1024;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 
+// No sample records or internal identifiers in a traveller's starting file.
+export const historyTemplate = () => '\uFEFF' +
+  IMPORT_FIELDS.filter(key => !['id', 'status'].includes(key)).join(',') + '\r\n';
+
 export function openTable(bytes, encoding = 'utf-8') {
   if (!bytes.length || bytes.length > limit) fail('size');
   const table = parseTable(new TextDecoder(encoding, { fatal: true }).decode(bytes));
@@ -122,7 +126,7 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
       notice.textContent = say('Flighty 文件缺少必填列 ', 'Missing required Flighty column ') + error.column;
       return;
     }
-    notice.textContent = errors[error.code] || say('无法读取，请检查格式与编码。', 'Check format and encoding. ') + error.message;
+    notice.textContent = errors[error.code] || say('无法读取，请检查文件格式与编码。', 'Check the file format and encoding.');
   };
   const submit = async (review, n, restoreMode) => {
     if (!current(n) || archive.busy) return;
@@ -272,6 +276,10 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
   dialog.onclose = () => { generation++; dialog.remove(); };
   dialog.append(heading, el('p', say('CSV 只生成待审批提案。预览和取消不会写入档案。',
     'CSV creates proposals only. Preview and cancel leave the archive untouched.')),
+    el('p', say('可直接导入 Flighty 导出的 CSV。其他表格每行一段航班，填写出发日期（YYYY-MM-DD）和出发、到达机场三字码，其余信息可以留空。',
+      'Use a Flighty CSV or one row per flight with a departure date (YYYY-MM-DD) and three-letter origin and destination airport codes. Other fields are optional.')),
+    button(say('下载空白 CSV 模板', 'Download blank CSV template'), () =>
+      downloadText('aerion-flights.csv', historyTemplate(), 'text/csv;charset=utf-8')),
     ...(local ? [button(say('导出私密 ZIP（含附件）', 'Export private ZIP with files'), exportAll)] : []),
     append(el('label', local ? 'CSV / JSON · 5 MB · ZIP 128 MiB' : 'CSV · 5 MB'), input),
     append(el('label', say('CSV 编码', 'CSV encoding')), encoding),

@@ -300,6 +300,7 @@ export function lounge({
   attachFile,
   canRecognize = false,
   startFlight,
+  importHistory,
   scanImage,
   itinerary,
   state,
@@ -385,6 +386,7 @@ export function lounge({
   let liveState = state || s;
   const flightTitle = block('boarding-title', glyph('plane'), el('strong', t('下一段飞行')));
   const flightActions = el('div', undefined, 'flight-actions');
+  if (importHistory) importHistory.replaceChildren(glyph('layers'), el('span', importHistory.textContent));
   const flight = block('boarding', flightTitle, flightActions);
   const apron = el('figure', undefined, 'apron');
   apron.hidden = true;
@@ -612,6 +614,7 @@ export function lounge({
         add.append(el('span', label));
         flightActions.append(add);
       }
+      if (importHistory && !liveState.flights.length) flightActions.append(importHistory);
       flightActions.append(
         jump(t('录入或导入'), '#/capture', 'capture'),
         jump(t('探索航线'), '#/explore', 'explore'),

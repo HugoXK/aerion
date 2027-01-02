@@ -14,7 +14,9 @@ from mission import (
     annotate_claims,
     availability_assessment,
     build_claims,
+    brief_digest,
     candidate_verdict,
+    canonical_json,
     compare_replan,
     compile_mission,
     confirmed_visited,
@@ -611,3 +613,26 @@ class BlockerExplanationTests(unittest.TestCase):
                                         [check("LHR", "satisfied")], "LHR")["outcome"], "qualifies")
         own = [{key: value for key, value in check("LHR", "satisfied").items() if key != "candidateCode"}]
         self.assertEqual(compare_replan(blocked, own, "LHR")["outcome"], "qualifies")
+
+
+class CanonicalBriefTests(unittest.TestCase):
+    """The consent text is one canonical JSON, written the same way in the browser (#230, N2)."""
+    VECTORS = json.loads((Path(__file__).resolve().parents[1]
+                          / "test/fixtures/agent-result/replan-brief-vectors.json").read_text())
+
+    def test_the_canonical_brief_text_matches_the_shared_vectors_byte_for_byte(self):
+        self.assertEqual(canonical_json({"title": "T", "origins": ["PVG"], "maxKm": 5000}),
+                         '{"maxKm":5000,"origins":["PVG"],"title":"T"}')
+        for vector in self.VECTORS["vectors"]:
+            with self.subTest(vector["name"]):
+                text = canonical_json(vector["brief"])
+                self.assertEqual(text.encode("utf-8"), vector["canonical"].encode("utf-8"))
+                self.assertEqual(brief_digest(text), vector["sha256"])
+
+    def test_both_sides_refuse_the_same_values(self):
+        for vector in self.VECTORS["rejected"]:
+            with self.subTest(vector["name"]), self.assertRaises((ValueError, UnicodeEncodeError)):
+                canonical_json(vector["value"])
+        for value in ({"maxKm": float("nan")}, {"maxKm": float("inf")}, {1: "x"}, {"x": object()}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                canonical_json(value)

@@ -142,6 +142,79 @@ class AgentResultContractTests(unittest.TestCase):
         self.assertEqual([action["kind"] for action in result["suggestedActions"]],
                          ["select", "research", "edit"])
         self.assertEqual(len(result["unresolvedQuestions"]), 2)
+        self.assertNotIn("replanComparison", result)
+        compared = build_agent_result(mission, "r1", "ready", brief, candidates, [],
+                                      plan, coverage, [{"tool": "x", "outcome": "ok"}], airports,
+                                      unresolved_entities=["ZZZ"], unknown=["票价"],
+                                      replan_comparison={"candidateCode": "LHR", "constraintId": "distance",
+                                                         "before": {"status": "violated", "reason": "far"},
+                                                         "after": None, "outcome": "not_in_new_plan"})
+        # One of the two candidates is eligible: the numerator is that count, the denominator the list length.
+        self.assertEqual((compared["replanComparison"]["eligible"], compared["replanComparison"]["total"]), (1, 2))
+
+
+class ReplanComparisonContractTests(unittest.TestCase):
+    """replanComparison is optional; when present it carries one shape (#230)."""
+
+    def setUp(self):
+        self.result = json.loads(json.dumps(GOLDEN))
+
+    def errors(self, comparison):
+        try:
+            validate_agent_result(dict(self.result, replanComparison=comparison))
+            return []
+        except AgentResultError as error:
+            return [item for item in error.errors if item.startswith("replanComparison")]
+
+    def test_a_result_without_a_comparison_is_still_accepted(self):
+        self.assertNotIn("replanComparison", validate_agent_result(self.result))
+        self.assertEqual(self.errors(None), [])
+
+    def test_each_outcome_is_accepted_with_its_matching_after_shape(self):
+        after = {"qualifies": "satisfied", "still_blocked": "violated", "needs_verification": "unknown"}
+        for outcome, status in after.items():
+            comparison = {"candidateCode": "LHR", "constraintId": "distance",
+                          "before": {"status": "violated", "reason": "exceeds the limit"},
+                          "after": {"status": status, "reason": "the stored reason"}, "outcome": outcome,
+                          "eligible": 0, "total": 12}
+            with self.subTest(outcome):
+                self.assertEqual(self.errors(comparison), [])
+        self.assertEqual(self.errors({"candidateCode": "LHR", "constraintId": "distance",
+                                      "before": {"status": "violated", "reason": "exceeds the limit"},
+                                      "after": None, "outcome": "not_in_new_plan", "eligible": 0, "total": 0}), [])
+
+    def test_after_is_null_exactly_when_the_candidate_is_not_in_the_new_plan(self):
+        base = {"candidateCode": "LHR", "constraintId": "distance",
+                "before": {"status": "violated", "reason": "exceeds the limit"},
+                "after": {"status": "satisfied", "reason": "within the limit"}, "outcome": "qualifies",
+                "eligible": 1, "total": 12}
+        self.assertTrue(self.errors(dict(base, after=None)))
+        self.assertTrue(self.errors(dict(base, outcome="not_in_new_plan")))
+        self.assertTrue(self.errors(dict(base, outcome="maybe")))
+        self.assertTrue(self.errors(dict(base, before=None)))
+        self.assertTrue(self.errors(dict(base, after={"status": "fine", "reason": "x"})))
+        self.assertTrue(self.errors(dict(base, after={"status": "satisfied"})))
+        self.assertTrue(self.errors(dict(base, after={"status": "satisfied", "reason": "x", "id": "distance"})))
+
+    def test_counts_are_non_negative_integers_and_eligible_never_exceeds_total(self):
+        base = {"candidateCode": "LHR", "constraintId": "distance",
+                "before": {"status": "violated", "reason": "exceeds the limit"},
+                "after": None, "outcome": "not_in_new_plan", "eligible": 0, "total": 0}
+        self.assertEqual(self.errors(base), [])
+        self.assertEqual(self.errors(dict(base, eligible=12, total=12)), [])
+        for change in ({"eligible": 13}, {"eligible": -1}, {"eligible": True}, {"eligible": 1.0},
+                       {"total": -1}, {"total": 1.5}, {"eligible": "1"}):
+            with self.subTest(change):
+                self.assertTrue(self.errors(dict(base, **change)))
+
+    def test_the_comparison_holds_exactly_seven_fields(self):
+        base = {"candidateCode": "LHR", "constraintId": "distance",
+                "before": {"status": "violated", "reason": "exceeds the limit"},
+                "after": None, "outcome": "not_in_new_plan", "eligible": 0, "total": 0}
+        self.assertTrue(self.errors(dict(base, extra=1)))
+        self.assertTrue(self.errors({key: value for key, value in base.items() if key != "total"}))
+        self.assertTrue(self.errors(dict(base, candidateCode="")))
+        self.assertTrue(self.errors("not an object"))
 
 
 if __name__ == "__main__":

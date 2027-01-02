@@ -4,7 +4,9 @@ import uuid
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 from service import (Workspace, DomainError, EMPTY, RESTORE_MARKER, write_export, refuse_incomplete_restore,
                      refresh_targets, build_aircraft_intelligence, build_airline_intelligence,
@@ -12,7 +14,10 @@ from service import (Workspace, DomainError, EMPTY, RESTORE_MARKER, write_export
                      build_identity_resolution, build_observation_coverage, build_observation_metrics,
                      build_observed_atlas, build_temporal_verdicts, build_observations, build_observations_months)
 from schema_runtime import SchemaError, SCHEMA_VERSION
-from mission import MissionError, compile_mission
+from mission import (MissionError, compile_mission, candidate_verdict, compare_replan, constraint_checks,
+                       explain_blocker)
+from agent_result import validate_agent_result
+from service import AIRPORTS, km
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):
@@ -1459,6 +1464,335 @@ class HostedRecoveryTests(unittest.TestCase):
         targets = refresh_targets(registry, record)
         self.assertEqual(sorted(target.id for target in targets), ["ws_a", "ws_b"])
         self.assertEqual(lines, [("worker.error", {"code": "workspace_open_failed"})])
+
+
+class ReplanTests(unittest.TestCase):
+    """Re-plan after consent (#230): one consent event, one preview job, and the source report as it was."""
+    LIMIT = 100
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.ws = Workspace(Path(self.temp.name) / "test.db")
+
+    def tearDown(self):
+        self.ws.close()
+        self.temp.cleanup()
+
+    def source(self):
+        """A ready report with one distance-blocked candidate whose explanation carries a proposal.
+
+        A fresh run never holds a candidate beyond the distance limit (#230, P2),
+        so the candidate is added to the stored report as a fixture.
+        """
+        job = self.ws.enqueue({"title": "Explore new airports", "origins": ["PVG"], "maxKm": self.LIMIT,
+                               "notes": "Window seat preferred"})
+        self.ws.tick()
+        job = self.ws.get(job["id"])
+        self.assertEqual(job["status"], "ready")
+        mission = job["request"]["mission"]
+        airport = min((item for item in AIRPORTS.values() if item[0] != "PVG" and len(item) > 5
+                       and item[5] == "large_airport" and km(AIRPORTS["PVG"], item) > self.LIMIT),
+                      key=lambda item: km(AIRPORTS["PVG"], item))
+        candidate = {"code": airport[0], "origin": "PVG", "km": km(AIRPORTS["PVG"], airport)}
+        checks = constraint_checks(mission, candidate)
+        brief = {"title": job["title"], "origins": ["PVG"], "maxKm": self.LIMIT, "targetVariant": None,
+                 "targetAirline": None, "cabin": None, "notes": "Window seat preferred"}
+        explanation = explain_blocker(mission, checks, candidate, brief)
+        self.assertIsNotNone(explanation["proposedBrief"], "the fixture must carry a proposal")
+        record = {"code": airport[0], "name": airport[1], "country": airport[4], "origin": "PVG",
+                  "km": candidate["km"], "constraints": checks, "verdict": candidate_verdict(mission, checks),
+                  "claims": [], "selectable": False, "evidenceBadge": {"status": "not_covered", "label": "未覆盖"},
+                  "explanation": explanation}
+        result = job["result"]
+        result["candidates"].append(record)
+        agent = result["agentResult"]
+        agent["candidates"].append(json.loads(json.dumps(record)))
+        agent["constraintChecks"].extend(dict(check, candidateCode=airport[0]) for check in checks)
+        validate_agent_result(agent)
+        self.ws.db.execute("UPDATE research SET result=? WHERE id=?", (json.dumps(result), job["id"]))
+        return self.ws.get(job["id"])
+
+    def consent(self, job, brief=None):
+        """The replan request for the one explained candidate of a report."""
+        record = next(item for item in job["result"]["agentResult"]["candidates"] if item.get("explanation"))
+        explanation = record["explanation"]
+        return {"action": "replan", "candidate": record["code"],
+                "constraint": explanation["blocker"]["constraintId"],
+                "brief": json.loads(json.dumps(brief if brief is not None else explanation["proposedBrief"])),
+                "missionRevision": job["result"]["mission"]["revision"], "runId": job["result"]["run"]["runId"]}
+
+    def consents(self, source_id):
+        return [event for event in self.ws.events(source_id, 200) if event["kind"] == "replan.consent"]
+
+    def row(self, rid):
+        return dict(self.ws.db.execute("SELECT * FROM research WHERE id=?", (rid,)).fetchone())
+
+    def hidden(self):
+        """The jobs the list leaves out: the re-plan previews."""
+        listed = {job["id"] for job in self.ws.list_research()}
+        return [row[0] for row in self.ws.db.execute("SELECT id FROM research") if row[0] not in listed]
+
+    def test_one_consent_starts_one_preview_job_and_the_source_report_is_not_written(self):
+        source = self.source()
+        before = self.row(source["id"])
+        request = self.consent(source)
+        preview = self.ws.action(source["id"], request)
+        self.assertEqual([job["id"] for job in self.ws.list_research()], [source["id"]])
+        self.assertEqual(self.hidden(), [preview["id"]])
+        self.assertEqual(preview["status"], "queued")
+        self.assertIs(preview["request"]["preview"], True)
+        derived = preview["request"]["derivedFrom"]
+        self.assertEqual((derived["researchId"], derived["runId"], derived["missionRevision"]),
+                         (source["id"], source["result"]["run"]["runId"], source["result"]["mission"]["revision"]))
+        self.assertEqual((derived["candidateCode"], derived["constraintId"]), (request["candidate"], "distance"))
+        self.assertEqual(derived["blocked"]["status"], "violated")
+        self.assertEqual((preview["schedule"]["enabled"], preview["schedule"]["intervalSeconds"]), (False, None))
+        self.assertEqual(preview["maxAttempts"], source["maxAttempts"])
+        [consent] = self.consents(source["id"])
+        self.assertEqual(consent["seq"], derived["consentEventId"])
+        self.assertEqual((consent["payload"]["previewId"], consent["payload"]["runId"]),
+                         (preview["id"], source["result"]["run"]["runId"]))
+        self.assertEqual(json.loads(consent["payload"]["canonicalBrief"]), request["brief"])
+        self.assertEqual([change["constraintId"] for change in consent["payload"]["mutations"]], ["distance"])
+        self.assertEqual(self.row(source["id"]), before)
+        # A public request cannot take the preview's place through its confirmation id.
+        with self.assertRaises(DomainError) as error:
+            self.ws.enqueue({"title": "Explore new airports", "origins": ["PVG"], "maxKm": self.LIMIT,
+                             "submissionId": preview["id"]})
+        self.assertEqual(error.exception.status, 409)
+
+        self.ws.tick()
+        preview = self.ws.get(preview["id"])
+        self.assertEqual(preview["status"], "ready")
+        report = preview["result"]["agentResult"]
+        code = derived["blocked"]["candidateCode"]
+        checks = [dict(check, candidateCode=code) for item in report["candidates"] if item["code"] == code
+                  for check in item["constraints"]]
+        candidates = report["candidates"]
+        expected = dict(compare_replan(derived["blocked"], checks, code), total=len(candidates),
+                        eligible=sum(1 for item in candidates if item["verdict"]["verdict"] == "eligible"))
+        self.assertEqual(report["replanComparison"], expected)
+        self.assertEqual((report["replanComparison"]["outcome"], report["replanComparison"]["after"]["status"]),
+                         ("qualifies", "satisfied"))
+        # The report of a re-plan carries no suggestion of its own.
+        self.assertFalse(any("explanation" in item for item in candidates))
+        self.assertEqual(self.row(source["id"]), before)
+
+    def test_refusals_name_their_reason_and_leave_nothing_behind(self):
+        source = self.source()
+        request = self.consent(source)
+        for change, status, fragment in (
+                ({"runId": "another-run"}, 409, "stale_report"),
+                ({"missionRevision": 99}, 409, "stale_report"),
+                ({"candidate": "XXX"}, 422, "no re-plan"),
+                ({"constraint": "origin"}, 422, "no re-plan"),
+                ({"brief": dict(request["brief"], budget=1000)}, 422, "holds exactly"),
+                ({"brief": {key: value for key, value in request["brief"].items() if key != "notes"}}, 422, "holds exactly"),
+                ({"brief": "Explore"}, 422, "holds exactly"),
+                ({"brief": dict(request["brief"], maxKm=99)}, 422, "Invalid re-plan brief"),
+                ({"brief": dict(request["brief"], maxKm="6120")}, 422, "Invalid re-plan brief"),
+                ({"brief": dict(request["brief"], origins=["ZZZ"])}, 422, "Invalid re-plan brief"),
+                ({"brief": dict(request["brief"], notes="n" * 1001)}, 422, "Invalid re-plan brief")):
+            with self.subTest(change=change):
+                with self.assertRaises(DomainError) as error:
+                    self.ws.action(source["id"], dict(request, **change))
+                self.assertEqual((error.exception.status, error.exception.details), (status, {}))
+                self.assertIn(fragment, str(error.exception))
+        # Without a proposal the report offers no re-plan, whichever the client's button says.
+        stored = json.loads(self.ws.db.execute("SELECT result FROM research WHERE id=?", (source["id"],)).fetchone()[0])
+        explanation = stored["agentResult"]["candidates"][-1]["explanation"]
+        explanation["blocker"]["adjustment"] = None
+        explanation["proposedBrief"] = None
+        explanation["changed"] = None
+        self.ws.db.execute("UPDATE research SET result=? WHERE id=?", (json.dumps(stored), source["id"]))
+        with self.assertRaises(DomainError) as error:
+            self.ws.action(source["id"], request)
+        self.assertEqual((error.exception.status, str(error.exception)), (422, "The report offers no re-plan for this blocker"))
+        # A report that is not ready or selected offers none either.
+        self.ws.db.execute("UPDATE research SET status='queued' WHERE id=?", (source["id"],))
+        with self.assertRaises(DomainError) as error:
+            self.ws.action(source["id"], request)
+        self.assertEqual(error.exception.status, 409)
+        self.assertEqual((self.consents(source["id"]), self.hidden()), ([], []))
+
+    def test_a_repeated_click_returns_the_live_preview_and_other_text_is_refused(self):
+        source = self.source()
+        first = self.ws.action(source["id"], self.consent(source))
+        again = self.ws.action(source["id"], self.consent(source))
+        self.assertEqual(again["id"], first["id"])
+        self.assertEqual((len(self.consents(source["id"])), self.hidden(), self.ws.get(first["id"])["runCount"]),
+                         (1, [first["id"]], 0))
+        with self.assertRaises(DomainError) as error:
+            self.ws.action(source["id"], self.consent(source, dict(self.consent(source)["brief"], notes="Aisle seat")))
+        self.assertEqual((error.exception.status, error.exception.details), (409, {"previewId": first["id"]}))
+        self.assertEqual(len(self.consents(source["id"])), 1)
+
+    def test_a_ready_preview_is_returned_for_the_same_text_and_blocks_other_text(self):
+        source = self.source()
+        request = self.consent(source)
+        preview = self.ws.action(source["id"], request)
+        self.ws.tick()
+        self.assertEqual(self.ws.action(source["id"], request)["id"], preview["id"])
+        other = self.consent(source, dict(request["brief"], notes="Aisle seat"))
+        with self.assertRaises(DomainError) as error:
+            self.ws.action(source["id"], other)
+        self.assertEqual((error.exception.status, error.exception.details), (409, {"previewId": preview["id"]}))
+        # Discarded: the same text is not planned twice. Retry continues the stopped preview.
+        self.ws.action(preview["id"], {"action": "cancel"})
+        with self.assertRaises(DomainError) as error:
+            self.ws.action(source["id"], request)
+        self.assertEqual((error.exception.status, error.exception.details), (409, {"previewId": preview["id"]}))
+        # After a cancel a re-plan with other text starts. The cancelled preview keeps
+        # claiming its own text until it is retried, before and after a submit.
+        second = self.ws.action(source["id"], other)
+        self.ws.tick()
+        self.ws.action(second["id"], {"action": "submit"})
+        third = self.ws.action(source["id"], other)
+        self.ws.tick()
+        self.assertNotEqual(third["id"], second["id"])
+        # While another preview of this report is unfinished, the refusal names that
+        # preview: retrying the cancelled one must not start a second unfinished one.
+        with self.assertRaises(DomainError) as error:
+            self.ws.action(source["id"], request)
+        self.assertEqual(error.exception.details, {"previewId": third["id"]})
+        self.ws.action(third["id"], {"action": "submit"})
+        # With no preview unfinished, the cancelled one claims its own text again.
+        with self.assertRaises(DomainError) as error:
+            self.ws.action(source["id"], request)
+        self.assertEqual(error.exception.details, {"previewId": preview["id"]})
+        self.assertEqual(self.hidden(), [preview["id"]])
+        self.assertEqual(len(self.consents(source["id"])), 3)
+
+    def test_each_run_of_a_preview_has_exactly_one_consent_event(self):
+        source = self.source()
+        preview = self.ws.action(source["id"], self.consent(source))
+        self.ws.tick()
+        self.assertEqual([event["runId"] for event in self.consents(source["id"])], [source["result"]["run"]["runId"]])
+        # Retry only queues the preview again; the new run's consent is written when that run starts.
+        self.ws.action(preview["id"], {"action": "cancel"})
+        self.ws.action(preview["id"], {"action": "retry"})
+        self.assertEqual(len(self.consents(source["id"])), 1)
+        self.ws.tick()
+        events = self.consents(source["id"])
+        newest = self.ws.get(preview["id"])["runs"][0]["id"]
+        self.assertEqual([event["runId"] for event in events], [source["result"]["run"]["runId"], newest])
+        self.assertEqual((events[1]["payload"]["runId"], events[1]["payload"]["briefSha256"], events[1]["payload"]["canonicalBrief"]),
+                         (newest, events[0]["payload"]["briefSha256"], events[0]["payload"]["canonicalBrief"]))
+        # An automatic retry belongs to the same consent.
+        self.ws.db.execute("UPDATE research SET status='queued',attempts=1 WHERE id=?", (preview["id"],))
+        self.ws.tick()
+        self.assertEqual(self.ws.get(preview["id"])["runCount"], 3)
+        self.assertEqual(len(self.consents(source["id"])), 2)
+        # A scheduled run after submit is not a re-plan consent either, and a tick with nothing to run writes none.
+        self.ws.action(preview["id"], {"action": "submit"})
+        self.ws.action(preview["id"], {"action": "schedule", "enabled": True, "intervalSeconds": 60})
+        later = time.time() + 120
+        self.ws.tick(now_epoch=later)
+        self.ws.tick(now_epoch=later)
+        self.assertEqual(self.ws.get(preview["id"])["runCount"], 4)
+        self.assertEqual(len(self.consents(source["id"])), 2)
+
+    def test_a_request_body_cannot_set_what_only_the_server_writes(self):
+        brief = {"title": "Route review", "origins": ["PVG"]}
+        for key in ("preview", "derivedFrom", "blocked", "briefSha256"):
+            with self.subTest(key):
+                with self.assertRaises(DomainError) as error:
+                    self.ws.enqueue({**brief, key: True if key == "preview" else {"researchId": "other"}})
+                self.assertEqual(error.exception.status, 422)
+        self.assertEqual(self.ws.list_research(), [])
+
+    def test_a_preview_takes_only_cancel_retry_and_submit_until_it_is_submitted(self):
+        source = self.source()
+        before = self.row(source["id"])
+        preview = self.ws.action(source["id"], self.consent(source))
+        for body in ({"action": "select", "airport": "PVG"}, {"action": "review", "review": "Great"},
+                     {"action": "evidence", "url": "https://example.com/a", "claim": "A claim"},
+                     {"action": "schedule", "enabled": True}, {"action": "submit"}):
+            with self.subTest(body):
+                with self.assertRaises(DomainError) as error:
+                    self.ws.action(preview["id"], body)
+                self.assertEqual(error.exception.status, 409)
+        self.ws.tick()
+        self.ws.action(preview["id"], {"action": "submit"})
+        job = self.ws.get(preview["id"])
+        self.assertIs(job["request"]["preview"], False)
+        self.assertEqual([event["kind"] for event in job["events"] if event["kind"].startswith("replan.")],
+                         ["replan.submitted"])
+        self.assertIn(preview["id"], [item["id"] for item in self.ws.list_research()])
+        code = job["result"]["candidates"][0]["code"]
+        self.assertEqual(self.ws.action(preview["id"], {"action": "select", "airport": code})["status"], "selected")
+        self.assertEqual((job["schedule"]["enabled"], job["schedule"]["intervalSeconds"]), (False, None))
+        self.assertEqual(self.row(source["id"]), before)
+        # A preview is not a report to plan from: it is submitted or cancelled first.
+        other = self.ws.action(source["id"], self.consent(source, dict(self.consent(source)["brief"], notes="Aisle seat")))
+        with self.assertRaises(DomainError) as error:
+            self.ws.action(other["id"], self.consent(source))
+        self.assertEqual(error.exception.status, 409)
+
+    def test_the_source_report_stays_as_it_was_however_the_preview_ends(self):
+        source = self.source()
+        before = self.row(source["id"])
+        events_before = self.ws.events(source["id"])
+        preview = self.ws.action(source["id"], self.consent(source))
+        self.ws.action(preview["id"], {"action": "cancel"})
+        self.assertEqual(self.row(source["id"]), before)
+        self.ws.action(preview["id"], {"action": "retry"})
+        with unittest.mock.patch("service.build_coverage", side_effect=RuntimeError("injected tool failure")):
+            for step in range(3):
+                self.ws.tick(now_epoch=time.time() + 86400 * step)
+        self.assertEqual(self.ws.get(preview["id"])["status"], "failed")
+        self.assertEqual(self.row(source["id"]), before)
+        self.ws.action(preview["id"], {"action": "retry"})
+        stopped = {"status": "budget_exhausted", "steps": [],
+                   "reasons": ["the plan needs more tool calls than the mission budget allows"]}
+        with unittest.mock.patch("service.plan_mission", return_value=stopped):
+            self.ws.tick()
+        self.assertEqual(self.ws.get(preview["id"])["status"], "budget_exhausted")
+        self.assertEqual(self.row(source["id"]), before)
+        self.ws.action(preview["id"], {"action": "retry"})
+        self.ws.tick()
+        self.ws.action(preview["id"], {"action": "submit"})
+        self.assertEqual(self.row(source["id"]), before)
+        self.assertEqual([event for event in self.ws.events(source["id"], 200) if event["kind"] != "replan.consent"],
+                         events_before)
+
+    def test_approvals_of_the_source_report_do_not_reach_the_preview(self):
+        source = self.source()
+        self.ws.db.execute("INSERT INTO research_approvals(id,research_id,run_id,action,scope,approved,note,created) "
+                           "VALUES('approval-1',?,?,'airport.filter','scope',1,'','2027-01-02T00:00:00+00:00')",
+                           (source["id"], source["result"]["run"]["runId"]))
+        preview = self.ws.action(source["id"], self.consent(source))
+        self.ws.tick()
+        self.assertEqual(self.ws.get(preview["id"])["approvals"], [])
+        self.assertEqual(len(self.ws.get(source["id"])["approvals"]), 1)
+
+    def test_the_comparison_and_the_repeated_click_survive_the_event_limit_of_the_source(self):
+        source = self.source()
+        request = self.consent(source)
+        preview = self.ws.action(source["id"], request)
+        for index in range(200):
+            self.ws._append_event(source["id"], "tool", {"index": index})
+        self.assertEqual(self.consents(source["id"]), [])
+        self.assertEqual(self.ws.action(source["id"], request)["id"], preview["id"])
+        self.ws.tick()
+        self.assertEqual(self.ws.get(preview["id"])["result"]["agentResult"]["replanComparison"]["constraintId"], "distance")
+
+    def test_a_job_created_by_a_replan_carries_no_suggestion_in_any_later_run(self):
+        source = self.source()
+        preview = self.ws.action(source["id"], self.consent(source))
+        self.ws.tick()
+        self.ws.action(preview["id"], {"action": "submit"})
+        # A resumed run may name airports beyond the limit. Its blocked candidates get no suggestion.
+        beyond = {"code": "LHR", "origin": "PVG", "km": km(AIRPORTS["PVG"], AIRPORTS["LHR"])}
+        self.ws.db.execute("UPDATE research SET status='queued',checkpoint=? WHERE id=?",
+                           (json.dumps({"stage": "evidence", "candidates": [beyond]}), preview["id"]))
+        self.ws.tick()
+        job = self.ws.get(preview["id"])
+        self.assertEqual(job["status"], "ready")
+        candidates = job["result"]["agentResult"]["candidates"]
+        self.assertEqual([item["verdict"]["verdict"] for item in candidates], ["ineligible"])
+        self.assertFalse(any("explanation" in item for item in candidates))
+        self.assertEqual(job["result"]["agentResult"]["replanComparison"]["outcome"], "not_in_new_plan")
 
 
 if __name__=="__main__":unittest.main()

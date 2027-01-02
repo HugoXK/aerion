@@ -4,6 +4,52 @@ import { AVAILABILITY_LEVELS, AVAILABILITY_VERSION, EXPLORATION_ONLY_LEVEL, vali
 import { formatNumber, formatDateTime } from '../i18n.mjs';
 import { locale } from './messages.mjs';
 
+// The one canonical JSON text of a JSON value (#230, N2). Keys are sorted
+// recursively by code point, separators are compact, non-ASCII characters
+// stay unescaped and integers keep their decimal form, so the text is
+// byte-identical to `canonical_json` in server/mission.py. Both are checked
+// against test/fixtures/agent-result/replan-brief-vectors.json: a consent is
+// bound to one exact text, and one differing byte would void it silently.
+// Floats, NaN, infinity and lone surrogates are refused.
+export function canonicalJson(value) {
+  const byCodePoint = (a, b) => {
+    const left = Array.from(a);
+    const right = Array.from(b);
+    for (let i = 0; i < Math.min(left.length, right.length); i += 1) {
+      const order = left[i].codePointAt(0) - right[i].codePointAt(0);
+      if (order !== 0) return order;
+    }
+    return left.length - right.length;
+  };
+  const walk = item => {
+    if (typeof item === 'string') {
+      // The string iterator yields a valid pair as one code point, so a unit
+      // in the surrogate range is a lone surrogate.
+      for (const unit of item) {
+        if (unit.codePointAt(0) >= 0xD800 && unit.codePointAt(0) <= 0xDFFF) {
+          throw new TypeError('a canonical JSON string holds no lone surrogate');
+        }
+      }
+      return item;
+    }
+    if (typeof item === 'number') {
+      if (!Number.isInteger(item)) throw new TypeError('a canonical JSON value holds no floats');
+      return item;
+    }
+    if (item === null || typeof item === 'boolean') return item;
+    if (Array.isArray(item)) return item.map(walk);
+    // Only plain objects: a Date, a Map or a class instance is not a JSON value.
+    const proto = item === null ? null : Object.getPrototypeOf(item);
+    if (proto === Object.prototype || proto === null) {
+      const sorted = {};
+      for (const key of Object.keys(item).sort(byCodePoint)) sorted[key] = walk(item[key]);
+      return sorted;
+    }
+    throw new TypeError('a canonical JSON value holds no floats or other types');
+  };
+  return JSON.stringify(walk(value));
+}
+
 const say = (zh, en) => locale === 'en' ? en : zh;
 const words = {
   eligible: ['符合研究条件', 'Meets research criteria'],

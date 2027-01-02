@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {decisionModel, comparableRows, evidenceGroups, renderDecision} from '../src/next/decisions.mjs';
+import {createHash} from 'node:crypto';
+import {canonicalJson, decisionModel, comparableRows, evidenceGroups, renderDecision} from '../src/next/decisions.mjs';
 
 // The response the route evidence evaluation freezes (bench/route_evidence_eval.py);
 // the Python API test reads the same file.
@@ -108,4 +109,26 @@ test('an availability version this build does not understand renders as if the f
   assert.equal(descendants(view, n => n.className === 'decision-exploration').length, 0);
   assert.equal(descendants(view, n => n.className === 'decision-option').length, 22);
   assert.ok(descendants(view, n => typeof n.textContent === 'string' && /Criteria match, service unconfirmed|仅匹配条件，航线待核实/.test(n.textContent)).length);
+});
+
+// The consent text is one canonical JSON, written the same way by the server
+// (#230, N2). The Python test server/test_mission.py reads the same vectors.
+const briefVectors = JSON.parse(readFileSync('test/fixtures/agent-result/replan-brief-vectors.json', 'utf8'));
+
+test('the canonical brief text matches the shared vectors byte for byte', () => {
+  assert.equal(canonicalJson({ title: 'T', origins: ['PVG'], maxKm: 5000 }), '{"maxKm":5000,"origins":["PVG"],"title":"T"}');
+  for (const vector of briefVectors.vectors) {
+    const text = canonicalJson(vector.brief);
+    assert.ok(Buffer.from(text, 'utf8').equals(Buffer.from(vector.canonical, 'utf8')), vector.name);
+    assert.equal(createHash('sha256').update(text, 'utf8').digest('hex'), vector.sha256, vector.name);
+  }
+});
+
+test('both sides refuse the same values for the canonical brief text', () => {
+  for (const vector of briefVectors.rejected) {
+    assert.throws(() => canonicalJson(vector.value), TypeError, vector.name);
+  }
+  for (const value of [{ maxKm: NaN }, { maxKm: Infinity }, { maxKm: undefined }, { x: new Date(0) }]) {
+    assert.throws(() => canonicalJson(value), TypeError);
+  }
 });

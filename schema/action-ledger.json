@@ -1768,6 +1768,30 @@
       "retirement": "Replace with a tested native action before marking shipped."
     },
     {
+      "id": "command.research-replan",
+      "kind": "command",
+      "sourceSymbol": "src/next/research.mjs#replan: {",
+      "mode": "pending",
+      "permission": "write",
+      "destination": "unavailable",
+      "maturity": "planned",
+      "owner": "#230",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Replace with a tested native action before marking shipped."
+    },
+    {
+      "id": "command.research-submit",
+      "kind": "command",
+      "sourceSymbol": "src/next/research.mjs#submit: {",
+      "mode": "pending",
+      "permission": "write",
+      "destination": "unavailable",
+      "maturity": "planned",
+      "owner": "#230",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Replace with a tested native action before marking shipped."
+    },
+    {
       "id": "command.research-export",
       "kind": "command",
       "sourceSymbol": "src/workspace.mjs#导出研究报告",

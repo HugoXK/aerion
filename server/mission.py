@@ -737,6 +737,44 @@ def compare_replan(blocked, newChecks, candidateCode):
     return comparison
 
 
+def canonical_json(value):
+    """The one canonical JSON text of a JSON value (#230, N2).
+
+    Keys are sorted recursively, the separators are compact, non-ASCII
+    characters stay unescaped and integers keep their decimal form, so the
+    text is byte-identical to what the browser writes for the same value
+    with its keys sorted (``canonicalJson`` in ``src/next/decisions.mjs``).
+    Floats, NaN, infinity and lone surrogates are refused: the two sides
+    would write them differently, and a consent is bound to one exact text.
+    """
+    def check(item):
+        if isinstance(item, str):
+            # Refuses a lone surrogate, which UTF-8 cannot encode.
+            item.encode("utf-8")
+        elif isinstance(item, dict):
+            for key, entry in item.items():
+                if not isinstance(key, str):
+                    raise ValueError("a canonical JSON object holds string keys only")
+                check(key)
+                check(entry)
+        elif isinstance(item, (list, tuple)):
+            for entry in item:
+                check(entry)
+        elif item is None or isinstance(item, (bool, int)):
+            pass
+        else:
+            raise ValueError("a canonical JSON value holds no floats or other types")
+    check(value)
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def brief_digest(canonical_text):
+    """The SHA-256 of a canonical brief text's UTF-8 bytes."""
+    import hashlib
+    return hashlib.sha256(canonical_text.encode("utf-8")).hexdigest()
+
+
+
 # Availability (issue #229).  Eligibility asks whether a candidate meets the
 # mission's constraints; availability asks what evidence there is that a route
 # exists for the requested date, origin and direction.  They are reported side

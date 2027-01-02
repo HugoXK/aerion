@@ -173,6 +173,57 @@ def _validate_explanation(errors, explanation, candidate, where):
             errors.append(at + ".proposedBrief.maxKm must equal the adjustment target")
 
 
+# Re-plan comparison (#230): optional on a result and checked when present.
+REPLAN_OUTCOMES = ("qualifies", "still_blocked", "needs_verification", "not_in_new_plan")
+REPLAN_COMPARISON_FIELDS = ("candidateCode", "constraintId", "before", "after", "outcome", "eligible", "total")
+
+
+def _validate_replan_comparison(errors, comparison):
+    """Check the comparison of one blocked check with a re-plan (#230).
+
+    ``after`` is null exactly when the outcome is ``not_in_new_plan``: the
+    candidate is then absent from the new plan, or the keyed constraint is
+    gone. ``total`` counts the entries of the result's ``candidates`` list
+    as stored, and ``eligible`` those of them whose verdict is eligible.
+    """
+    at = "replanComparison"
+    if not _is_object(comparison):
+        errors.append(at + " must be an object")
+        return
+    if set(comparison) != set(REPLAN_COMPARISON_FIELDS):
+        errors.append(at + " must hold exactly " + ", ".join(REPLAN_COMPARISON_FIELDS))
+    _text(errors, comparison, "candidateCode", at)
+    _text(errors, comparison, "constraintId", at)
+    outcome = comparison.get("outcome")
+    if outcome not in REPLAN_OUTCOMES:
+        errors.append(at + ".outcome is invalid")
+    for field in ("before", "after"):
+        check = comparison.get(field)
+        if check is None:
+            if field == "before" or outcome != "not_in_new_plan":
+                errors.append("%s.%s must be an object" % (at, field))
+            continue
+        label = at + "." + field
+        if not _is_object(check):
+            errors.append(label + " must be an object or null")
+            continue
+        if set(check) != {"status", "reason"}:
+            errors.append(label + " must hold exactly status and reason")
+        if check.get("status") not in CHECK_STATUSES:
+            errors.append(label + ".status is invalid")
+        _text(errors, check, "reason", label)
+    if outcome == "not_in_new_plan" and comparison.get("after") is not None:
+        errors.append(at + ".after must be null exactly when the outcome is not_in_new_plan")
+    counts = {}
+    for field in ("eligible", "total"):
+        counts[field] = comparison.get(field)
+        if not isinstance(counts[field], int) or isinstance(counts[field], bool) or counts[field] < 0:
+            errors.append("%s.%s must be a non-negative integer" % (at, field))
+            counts[field] = None
+    if None not in counts.values() and counts["eligible"] > counts["total"]:
+        errors.append(at + ".eligible must not exceed total")
+
+
 def validate_agent_result(value):
     errors = []
     if not _is_object(value):
@@ -285,6 +336,10 @@ def validate_agent_result(value):
             _text(errors, check, field, where)
         if check.get("status") not in CHECK_STATUSES:
             errors.append(where + ".status is invalid")
+
+    comparison = value.get("replanComparison")
+    if comparison is not None:
+        _validate_replan_comparison(errors, comparison)
 
     for index, layer in enumerate(_list(errors, value, "mapLayers", "result")):
         where = "mapLayers[%d]" % index
@@ -418,8 +473,12 @@ def _badge(candidate):
 
 
 def build_agent_result(mission, run_id, state, brief, candidates, claims, plan, coverage,
-                       steps, airports, unresolved_entities=None, unknown=None, observations=None):
-    """Build and validate the object the workspace is allowed to render."""
+                       steps, airports, unresolved_entities=None, unknown=None, observations=None,
+                       replan_comparison=None):
+    """Build and validate the object the workspace is allowed to render.
+
+    ``replan_comparison`` is set only for the result of a re-plan (#230).
+    """
     unknown = list(unknown or [])
     raw = observations or {}
     observations = {
@@ -509,4 +568,10 @@ def build_agent_result(mission, run_id, state, brief, candidates, claims, plan, 
             sum(1 for candidate in candidates if (candidate.get("verdict") or {}).get("verdict") == "eligible"),
             sum(1 for candidate in candidates if (candidate.get("verdict") or {}).get("verdict") == "needs_verification")),
     }
+    if replan_comparison is not None:
+        # The denominator is the stored candidates list (#230).
+        result["replanComparison"] = dict(
+            replan_comparison, total=len(candidates),
+            eligible=sum(1 for candidate in candidates
+                         if (candidate.get("verdict") or {}).get("verdict") == "eligible"))
     return validate_agent_result(result)

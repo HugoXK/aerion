@@ -139,6 +139,50 @@ const validateExplanation = (explanation, candidate, where, fail) => {
   }
 };
 
+// Re-plan comparison (#230): optional on a result and checked when present.
+// `after` is null exactly when the outcome is not_in_new_plan: the candidate
+// is then absent from the new plan, or the keyed constraint is gone. `total`
+// counts the entries of the result's candidates list as stored, and
+// `eligible` those of them whose verdict is eligible.
+export const REPLAN_OUTCOMES = ['qualifies', 'still_blocked', 'needs_verification', 'not_in_new_plan'];
+const REPLAN_COMPARISON_FIELDS = ['after', 'before', 'candidateCode', 'constraintId', 'eligible', 'outcome', 'total'];
+const count = value => Number.isInteger(value) && value >= 0;
+
+const validateReplanComparison = (comparison, fail) => {
+  const at = 'replanComparison';
+  if (!isObject(comparison)) { fail(at + ' must be an object'); return; }
+  const keys = Object.keys(comparison);
+  if (keys.length !== REPLAN_COMPARISON_FIELDS.length || REPLAN_COMPARISON_FIELDS.some(field => !Object.hasOwn(comparison, field))) {
+    fail(at + ' must hold exactly ' + REPLAN_COMPARISON_FIELDS.join(', '));
+  }
+  if (!nonEmpty(comparison.candidateCode)) fail(at + '.candidateCode must be a non-empty string');
+  if (!nonEmpty(comparison.constraintId)) fail(at + '.constraintId must be a non-empty string');
+  const outcome = comparison.outcome;
+  if (!REPLAN_OUTCOMES.includes(outcome)) fail(at + '.outcome is invalid');
+  for (const field of ['before', 'after']) {
+    const label = at + '.' + field;
+    const check = comparison[field];
+    if (check === null || check === undefined) {
+      if (field === 'before' || outcome !== 'not_in_new_plan') fail(label + ' must be an object');
+      continue;
+    }
+    if (!isObject(check)) { fail(label + ' must be an object or null'); continue; }
+    if (Object.keys(check).length !== 2 || !Object.hasOwn(check, 'status') || !Object.hasOwn(check, 'reason')) {
+      fail(label + ' must hold exactly status and reason');
+    }
+    if (!CHECK_STATUSES.includes(check.status)) fail(label + '.status is invalid');
+    if (!nonEmpty(check.reason)) fail(label + '.reason must be a non-empty string');
+  }
+  if (outcome === 'not_in_new_plan' && comparison.after != null) {
+    fail(at + '.after must be null exactly when the outcome is not_in_new_plan');
+  }
+  if (!count(comparison.eligible)) fail(at + '.eligible must be a non-negative integer');
+  if (!count(comparison.total)) fail(at + '.total must be a non-negative integer');
+  if (count(comparison.eligible) && count(comparison.total) && comparison.eligible > comparison.total) {
+    fail(at + '.eligible must not exceed total');
+  }
+};
+
 export function validateAgentResult(value) {
   const errors = [];
   const fail = message => errors.push(message);
@@ -362,6 +406,9 @@ export function validateAgentResult(value) {
       text(route, 'carrier', where); text(route, 'origin', where); text(route, 'destination', where);
     }
   }
+
+  // Re-plan comparison (#230): optional on a result and checked when present.
+  if (value.replanComparison != null) validateReplanComparison(value.replanComparison, fail);
 
   if (errors.length) throw new AgentResultError(errors);
   return value;

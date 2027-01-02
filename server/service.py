@@ -61,10 +61,14 @@ from mission import (
     annotate_claims,
     availability_assessment,
     build_claims,
+    brief_digest,
     candidate_verdict,
+    canonical_json,
+    compare_replan,
     compile_mission,
     confirmed_visited,
     constraint_checks,
+    constraint_mutations,
     constraint_value,
     eligibility,
     explain_blocker,
@@ -365,9 +369,11 @@ def build_identity_resolution(kind, code):
     }
 
 class DomainError(Exception):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, details=None):
         super().__init__(message)
         self.status = status
+        # Extra fields of the error response, such as the preview a refusal names (#230).
+        self.details = dict(details or {})
 
 def now():
     return dt.datetime.now(dt.timezone.utc).isoformat()
@@ -2904,7 +2910,16 @@ class Workspace:
         return {"source": "model", "draft": self._draft_view(refined["mission"]),
                 "model": proposal.get("model"), "reason": None,
                 "ignored": ignored, "unknowns": proposal.get("unknowns") or []}
+    # Keys of a stored research request that only the server writes (#230). A
+    # request body that carries one is refused before anything is compiled.
+    RESERVED_REQUEST_KEYS = ("preview", "derivedFrom", "blocked", "briefSha256")
+
     def enqueue(self, body, now_epoch=None):
+        if not isinstance(body, dict):
+            raise DomainError("A research request must be an object")
+        reserved = [key for key in self.RESERVED_REQUEST_KEYS if key in body]
+        if reserved:
+            raise DomainError("A research request cannot set " + ", ".join(reserved), 422)
         base = self._brief(body)
         title = base["title"]
         request={"origins":base["origins"],"maxKm":base["maxKm"],
@@ -2949,19 +2964,27 @@ class Workspace:
                         or stored != request):
                     raise DomainError("Confirmation already used for a different brief", 409)
             else:
-                self.billing.assert_brief_allowed()
-                request["ledger"] = self.state()["state"]["flights"]
-                stamp = now()
-                self.db.execute(
-                    "INSERT INTO research(id,title,status,request,created,updated,"
-                    "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
-                    "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
-                    (rid, title, json.dumps(request), stamp, stamp, interval, int(enabled),
-                     epoch, max_attempts))
-                self._append_event(rid, "research.enqueued",
-                                   {"trigger": "schedule" if enabled else "manual",
-                                    "intervalSeconds": interval}, at=stamp)
+                self._insert_job(rid, title, request, max_attempts, interval, enabled, epoch)
         return self.get(rid)
+    def _insert_job(self, rid, title, request, max_attempts, interval, enabled, epoch):
+        """Store one queued job and its first event.
+
+        The caller holds the lock and an open transaction, so a job is never
+        visible before its first timeline event, and the consent event and the
+        preview job of a re-plan (#230) are stored together or not at all.
+        """
+        self.billing.assert_brief_allowed()
+        request["ledger"] = self.state()["state"]["flights"]
+        stamp = now()
+        self.db.execute(
+            "INSERT INTO research(id,title,status,request,created,updated,"
+            "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
+            "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
+            (rid, title, json.dumps(request), stamp, stamp, interval, int(enabled),
+             epoch, max_attempts))
+        self._append_event(rid, "research.enqueued",
+                            {"trigger": "schedule" if enabled else "manual",
+                             "intervalSeconds": interval}, at=stamp)
     def get(self,rid,history=True):
         with self.lock:
             row=self.db.execute("SELECT * FROM research WHERE id=?",(rid,)).fetchone()
@@ -2996,7 +3019,9 @@ class Workspace:
     def list_research(self):
         with self.lock:
             ids=[r[0] for r in self.db.execute("SELECT id FROM research ORDER BY created DESC LIMIT 500")]
-            return [self.get(x,history=False) for x in ids]
+            # A re-plan preview stays out of the list until it is submitted (#230).
+            return [job for job in (self.get(x,history=False) for x in ids)
+                    if job["request"].get("preview") is not True]
     def events(self,rid,limit=50):
         with self.lock:
             if self.db.execute("SELECT 1 FROM research WHERE id=?",(rid,)).fetchone() is None:
@@ -3094,8 +3119,14 @@ class Workspace:
             job=self.get(rid,history=False)
             action=body.get("action")
             stamp=now()
+            target=rid
+            if action in ("select","review","evidence","schedule") and job["request"].get("preview") is True:
+                # A re-plan preview is not a research job until it is submitted (#230).
+                raise DomainError("Submit or cancel this re-plan preview first",409)
             if action=="cancel":
-                if job["status"] not in ["queued","running","failed"]: raise DomainError("Cannot cancel this state",409)
+                # A ready re-plan preview can be discarded (#230); a ready report still cannot.
+                discardable=job["request"].get("preview") is True and job["status"]=="ready"
+                if job["status"] not in ["queued","running","failed"] and not discardable: raise DomainError("Cannot cancel this state",409)
                 self.db.execute("UPDATE research SET status='cancelled',updated=?,schedule_enabled=0,"
                                 "next_run_at=NULL,cancel_requested=1,fence=fence+1,lease=NULL WHERE id=?",(stamp,rid))
                 if job.get("run_id"):
@@ -3172,8 +3203,156 @@ class Workspace:
                     self.db.execute("UPDATE research SET schedule_enabled=0,next_run_at=NULL,updated=? WHERE id=?",
                                     (stamp,rid))
                     self._append_event(rid,"schedule.disabled",{})
+            elif action=="replan":
+                target=self._replan(rid,job,body,stamp)
+            elif action=="submit":
+                self._submit(rid,job,stamp)
             else: raise DomainError("Unknown research action")
-        return self.get(rid)
+        return self.get(target)
+
+    # The brief of a re-plan (#230) is the brief the report carries: exactly
+    # these seven fields. A preview is unfinished while queued, running or
+    # ready, and a source report never has more than one unfinished preview.
+    REPLAN_BRIEF_FIELDS = ("title", "origins", "maxKm", "notes", "targetVariant", "targetAirline", "cabin")
+    PREVIEW_UNFINISHED = ("queued", "running", "ready")
+
+    def _replan_brief(self, brief):
+        """Check the brief of a re-plan (#230). Its values are kept as received."""
+        fields = self.REPLAN_BRIEF_FIELDS
+        if not isinstance(brief, dict) or set(brief) != set(fields):
+            raise DomainError("A re-plan brief holds exactly " + ", ".join(fields), 422)
+        if (not isinstance(brief["title"], str) or not isinstance(brief["origins"], list)
+                or not all(isinstance(origin, str) for origin in brief["origins"])
+                or not isinstance(brief["maxKm"], int) or isinstance(brief["maxKm"], bool)):
+            raise DomainError("Invalid re-plan brief: title, origins and maxKm have the wrong type", 422)
+        for field in ("notes", "targetVariant", "targetAirline", "cabin"):
+            if brief[field] is not None and not isinstance(brief[field], str):
+                raise DomainError("Invalid re-plan brief: %s must be text or null" % field, 422)
+        # Every field is present so that none is filled by a default the traveller never saw.
+        if len(brief["notes"] or "") > 1000:
+            raise DomainError("Invalid re-plan brief: notes is longer than 1000 characters", 422)
+        return brief
+
+    def _previews_of(self, source_id):
+        """The preview jobs of one source report, oldest first."""
+        rows = self.db.execute("SELECT id,status,request FROM research WHERE instr(request, '\"derivedFrom\"')>0 "
+                               "ORDER BY created, rowid").fetchall()
+        previews = []
+        for row in rows:
+            request = json.loads(row["request"])
+            derived = request.get("derivedFrom") or {}
+            if request.get("preview") is True and derived.get("researchId") == source_id:
+                previews.append({"id": row["id"], "status": row["status"], "derivedFrom": derived})
+        return previews
+
+    def _replan(self, rid, job, body, stamp):
+        """Record one consent on the source report and start its preview job (#230).
+
+        The caller holds the lock. The source job is not written, except for
+        the appended ``replan.consent`` event. The id of the preview job is
+        returned; a repeated request returns the preview that already exists.
+        """
+        if job["request"].get("preview") is True:
+            raise DomainError("Submit or cancel this preview before planning from it", 409)
+        result = job["result"]
+        if job["status"] not in ("ready", "selected") or not result:
+            raise DomainError("Re-plan needs a ready or selected report", 409)
+        # result.run.runId is the run that produced the report. agentResult.runId
+        # holds the research id, which cannot show that the job ran again.
+        report = result.get("run") or {}
+        if body.get("runId") != report.get("runId") or \
+                body.get("missionRevision") != (result.get("mission") or {}).get("revision"):
+            raise DomainError("stale_report: the report changed since it was shown; reload it", 409)
+        candidate = body.get("candidate")
+        constraint = body.get("constraint")
+        explanation = next((item.get("explanation") for item in (result.get("agentResult") or {}).get("candidates") or []
+                            if item.get("code") == candidate and isinstance(item.get("explanation"), dict)), None)
+        blocker = (explanation or {}).get("blocker") or {}
+        # A re-plan is offered per suggestion only: without a proposal there is none.
+        if blocker.get("constraintId") != constraint or not (
+                blocker.get("adjustment") is not None and explanation.get("proposedBrief") is not None
+                and explanation.get("changed") is not None and explanation.get("conflict") is None):
+            raise DomainError("The report offers no re-plan for this blocker", 422)
+        brief = self._replan_brief(body.get("brief"))
+        try:
+            base = self._brief(brief)
+            canonical = canonical_json(brief)
+        except DomainError as error:
+            raise DomainError("Invalid re-plan brief: " + str(error), 422) from error
+        except (TypeError, ValueError, UnicodeEncodeError) as error:
+            raise DomainError("Invalid re-plan brief: " + str(error), 422) from error
+        digest = brief_digest(canonical)
+        for preview in self._previews_of(rid):
+            if preview["status"] in self.PREVIEW_UNFINISHED:
+                if preview["derivedFrom"].get("briefSha256") == digest:
+                    return preview["id"]
+                raise DomainError("A re-plan of this report is already running or waiting for a decision", 409,
+                                  {"previewId": preview["id"]})
+        stopped = [preview for preview in self._previews_of(rid)
+                   if preview["derivedFrom"].get("briefSha256") == digest]
+        if stopped:
+            # A stopped preview is not created again for the same text: Retry it.
+            raise DomainError("This re-plan was stopped; retry it instead of consenting again", 409,
+                              {"previewId": stopped[-1]["id"]})
+        mutations = constraint_mutations(job["request"].get("mission"), base["mission"])
+        preview_id = str(uuid.uuid4())
+        derived = {"researchId": rid, "runId": body.get("runId"),
+                   "missionRevision": body.get("missionRevision"),
+                   "candidateCode": candidate, "constraintId": constraint, "consentEventId": None,
+                   # Copied at consent: the source report keeps its newest 200 events only.
+                   "blocked": {"candidateCode": candidate, "constraintId": constraint,
+                               "status": blocker.get("status"), "reason": blocker.get("reason")},
+                   "briefSha256": digest, "canonicalBrief": canonical, "mutations": mutations}
+        consent = {"canonicalBrief": canonical, "briefSha256": digest, "candidate": candidate,
+                   "constraint": constraint, "missionRevision": body.get("missionRevision"),
+                   "runId": body.get("runId"), "mutations": mutations, "previewId": preview_id}
+        request = {"origins": base["origins"], "maxKm": base["maxKm"], "notes": base["notes"],
+                   "targets": {"variant": base["variant"], "airline": base["airline"], "cabin": base["cabin"]},
+                   "mission": base["mission"], "preview": True, "derivedFrom": derived}
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            derived["consentEventId"] = self._append_event(rid, "replan.consent", consent, body.get("runId"), stamp)
+            self._insert_job(preview_id, base["title"], request, job["maxAttempts"], None, False, time.time())
+        return preview_id
+
+    def _submit(self, rid, job, stamp):
+        """Turn a finished re-plan preview into a research job (#230), a decision of its own."""
+        if job["request"].get("preview") is not True:
+            raise DomainError("Only a re-plan preview can be submitted", 409)
+        if job["status"] != "ready":
+            raise DomainError("Wait until the re-plan preview is ready, then submit it", 409)
+        stored = json.loads(self.db.execute("SELECT request FROM research WHERE id=?", (rid,)).fetchone()[0])
+        stored["preview"] = False
+        derived = stored.get("derivedFrom") or {}
+        self.db.execute("UPDATE research SET request=?,updated=? WHERE id=?", (json.dumps(stored), stamp, rid))
+        self._append_event(rid, "replan.submitted",
+                           {"researchId": derived.get("researchId"), "candidateCode": derived.get("candidateCode"),
+                            "constraintId": derived.get("constraintId"), "briefSha256": derived.get("briefSha256")})
+
+    def _consent_for_replan_run(self, row, run_id, attempt, prior_runs, stamp):
+        """Record the consent of a re-plan run that a Retry started (#230).
+
+        The ``replan`` action writes the consent of a preview's first run. A
+        later run cycle of the preview, attempt 1 after a Retry, gets one event
+        of its own on the source report: the same canonical brief text and
+        digest, with this run's id. Automatic retries and runs after
+        ``submit`` write nothing, and one run id never gets two events.
+        """
+        request = json.loads(row["request"])
+        derived = request.get("derivedFrom")
+        if not derived or request.get("preview") is not True or attempt != 1 or prior_runs == 0:
+            return
+        source = derived.get("researchId")
+        if self.db.execute("SELECT 1 FROM research WHERE id=?", (source,)).fetchone() is None:
+            return
+        if self.db.execute("SELECT 1 FROM research_events WHERE research_id=? AND kind='replan.consent' "
+                           "AND run_id=? LIMIT 1", (source, run_id)).fetchone():
+            return
+        self._append_event(source, "replan.consent",
+                           {"canonicalBrief": derived.get("canonicalBrief"), "briefSha256": derived.get("briefSha256"),
+                            "candidate": derived.get("candidateCode"), "constraint": derived.get("constraintId"),
+                            "missionRevision": derived.get("missionRevision"), "runId": run_id,
+                            "mutations": derived.get("mutations"), "previewId": row["id"]}, run_id, stamp)
     def _sentinel_evidence(self, watch_id, watch_type, filter_body):
         """One month of the pinned observation pack for a sentinel watch."""
         if not observations_available():
@@ -3239,6 +3418,8 @@ class Workspace:
             previous_status = row["status"]
             fence = int(row["fence"] or 0) + 1
             run_id = str(uuid.uuid4())
+            prior_runs = self.db.execute("SELECT COUNT(*) FROM research_runs WHERE research_id=?",
+                                         (row["id"],)).fetchone()[0]
             # A scheduled brief starts a fresh attempt cycle; a queued retry
             # keeps its attempt count and checkpoint.
             attempts = 0 if previous_status == "ready" else int(row["attempts"] or 0)
@@ -3270,6 +3451,7 @@ class Workspace:
                                 "resumed": bool(checkpoint),
                                 "stage": (checkpoint or {}).get("stage")},
                                run_id, stamp)
+            self._consent_for_replan_run(row, run_id, attempt, prior_runs, stamp)
 
         registry = None
         history = AgentHistory(self.db, self.lock, self.tenant, clock=now)
@@ -3461,12 +3643,15 @@ class Workspace:
             brief = {"title": row["title"], "origins": list(origins), "maxKm": maximum,
                      "targetVariant": variant, "targetAirline": airline, "cabin": cabin,
                      "notes": req.get("notes", "")}
+            # A job created by a re-plan carries no suggestion (#230). derivedFrom
+            # outlives submit, so a later scheduled run carries none either.
+            derived = req.get("derivedFrom") or {}
             generated = now()
             def rank_candidates():
                 for candidate in candidates[:40]:
                     candidate["constraints"] = constraint_checks(mission, candidate)
                     candidate["verdict"] = candidate_verdict(mission, candidate["constraints"])
-                    if candidate["verdict"]["verdict"] != "eligible":
+                    if candidate["verdict"]["verdict"] != "eligible" and not derived:
                         # Computed once, from the checks this report already
                         # carries. Reading it in the workspace spends nothing.
                         candidate["explanation"] = explain_blocker(
@@ -3541,8 +3726,17 @@ class Workspace:
                 status = "no_covered_path"
             elif plan["status"] == "budget_exhausted":
                 status = "budget_exhausted"
+            comparison = None
+            blocked = derived.get("blocked")
+            if blocked:
+                # The blocked check was copied at consent, so the comparison does
+                # not depend on an event of the source report.
+                code = blocked.get("candidateCode")
+                target = next((candidate for candidate in top if candidate.get("code") == code), None)
+                comparison = compare_replan(blocked, (target or {}).get("constraints") or [], code)
             agent = build_agent_result(mission, row["id"], status, brief, top, claims, plan, coverage,
-                                       steps, AIRPORTS, mission.get("unresolvedEntities") or [], unknown, observed)
+                                       steps, AIRPORTS, mission.get("unresolvedEntities") or [], unknown, observed,
+                                       replan_comparison=comparison)
             result = {"version": 5, "generated": generated, "candidates": top,
                       "targets": {"variant": variant, "airline": airline, "cabin": cabin},
                       "mission": {"missionId": mission["missionId"], "revision": mission["revision"],
@@ -5726,7 +5920,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 self.send(e.status,body)
             except DomainError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
-                self.send(e.status,{"error":str(e)})
+                self.send(e.status,{"error":str(e),**e.details})
             except SentinelError as e:
                 log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e),"code":e.code})

@@ -1,0 +1,123 @@
+{
+  "description": "Briefs and their one canonical JSON text (#230, N2). canonical_json in server/mission.py and canonicalJson in src/next/decisions.mjs must both produce `canonical` byte for byte, and sha256 is the hex digest of its UTF-8 bytes. Every entry of `rejected` must be refused by both. Read by server/test_mission.py and test/atelier-decisions.test.mjs.",
+  "vectors": [
+    {
+      "name": "minimal brief",
+      "brief": {
+        "title": "Explore new airports",
+        "origins": [
+          "PVG"
+        ],
+        "maxKm": 5000
+      },
+      "canonical": "{\"maxKm\":5000,\"origins\":[\"PVG\"],\"title\":\"Explore new airports\"}",
+      "sha256": "1e319f9f8829801cdc94108c40bfde81c69c95102ed0924d02aa1dd927635ba6"
+    },
+    {
+      "name": "seven fields with nulls and empty text",
+      "brief": {
+        "title": "Window seat",
+        "origins": [
+          "PVG",
+          "SHA"
+        ],
+        "maxKm": 20000,
+        "notes": "",
+        "targetVariant": null,
+        "targetAirline": null,
+        "cabin": null
+      },
+      "canonical": "{\"cabin\":null,\"maxKm\":20000,\"notes\":\"\",\"origins\":[\"PVG\",\"SHA\"],\"targetAirline\":null,\"targetVariant\":null,\"title\":\"Window seat\"}",
+      "sha256": "cca5fffdb1fe5fbf3cc41b3802d4b088ce52afda1ba462c41661e41f2e8f8598"
+    },
+    {
+      "name": "proposed distance and a target",
+      "brief": {
+        "title": "KIX within reach",
+        "origins": [
+          "PVG"
+        ],
+        "maxKm": 6120,
+        "notes": "Avoid red-eye flights",
+        "targetVariant": "A359",
+        "targetAirline": "MU",
+        "cabin": "W"
+      },
+      "canonical": "{\"cabin\":\"W\",\"maxKm\":6120,\"notes\":\"Avoid red-eye flights\",\"origins\":[\"PVG\"],\"targetAirline\":\"MU\",\"targetVariant\":\"A359\",\"title\":\"KIX within reach\"}",
+      "sha256": "1aa925aaa287bebf66d06f3abeb1ad7e41775d8b36b4e1e5f2becd2eb94fd60c"
+    },
+    {
+      "name": "non-ascii, quotes, backslash and controls",
+      "brief": {
+        "title": "\u9760\u7a97 \u201c\u4e1c\u90e8\u201d \ud83d\ude80",
+        "origins": [
+          "PVG"
+        ],
+        "maxKm": 1500,
+        "notes": "say \"hi\" \\ then\n\t\u0001\u001f\u007f line\u2028sep \u00e9 \u4e2d",
+        "targetVariant": null,
+        "targetAirline": null,
+        "cabin": "Y"
+      },
+      "canonical": "{\"cabin\":\"Y\",\"maxKm\":1500,\"notes\":\"say \\\"hi\\\" \\\\ then\\n\\t\\u0001\\u001f\u007f line\u2028sep \u00e9 \u4e2d\",\"origins\":[\"PVG\"],\"targetAirline\":null,\"targetVariant\":null,\"title\":\"\u9760\u7a97 \u201c\u4e1c\u90e8\u201d \ud83d\ude80\"}",
+      "sha256": "3a97bfe81b4cf3c6c725382b8aef3147e4fe591beea16f9825c43de9bb8ce806"
+    },
+    {
+      "name": "five origins and unsorted insertion order",
+      "brief": {
+        "cabin": "J",
+        "targetAirline": "BA",
+        "targetVariant": "B78X",
+        "notes": "n",
+        "maxKm": 100,
+        "origins": [
+          "JFK",
+          "LHR",
+          "CDG",
+          "HND",
+          "SIN"
+        ],
+        "title": "Five origins"
+      },
+      "canonical": "{\"cabin\":\"J\",\"maxKm\":100,\"notes\":\"n\",\"origins\":[\"JFK\",\"LHR\",\"CDG\",\"HND\",\"SIN\"],\"targetAirline\":\"BA\",\"targetVariant\":\"B78X\",\"title\":\"Five origins\"}",
+      "sha256": "b59678a14fef4022d54a819b1588a5fd0d13ec05e45249b86d87f8e4cbba6df9"
+    }
+  ],
+  "rejected": [
+    {
+      "name": "float distance",
+      "value": {
+        "title": "T",
+        "origins": [
+          "PVG"
+        ],
+        "maxKm": 5000.5
+      }
+    },
+    {
+      "name": "lone surrogate",
+      "value": {
+        "title": "T",
+        "origins": [
+          "PVG"
+        ],
+        "maxKm": 5000,
+        "notes": "\ud800"
+      }
+    },
+    {
+      "name": "nested float",
+      "value": {
+        "title": "T",
+        "origins": [
+          "PVG"
+        ],
+        "maxKm": 5000,
+        "x": [
+          1,
+          2.5
+        ]
+      }
+    }
+  ]
+}

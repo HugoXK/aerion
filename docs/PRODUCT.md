@@ -682,6 +682,56 @@ historical observations, source identifiers, time bounds and missing facts.
 Unchanged polls preserve the open evidence and comparison. Older or
 invalid reports without a usable AgentResult cannot support comparison.
 
+#### Re-plan after consent (#230)
+
+A traveller who faces a distance blocker can raise their own distance limit.
+The control shows the single change and the exact next brief. The planner
+runs only after a confirmation that carries that exact brief. The report
+the traveller was reading is never rewritten.
+
+- The `replan` action on a report records one `replan.consent` event and
+  starts a preview job, both in one database transaction. The event holds the
+  canonical JSON text of the brief, its SHA-256, the run it belongs to
+  (`runId`) and the preview job's id (`previewId`). The canonical text sorts
+  keys, uses compact separators and leaves non-ASCII characters unescaped;
+  the field values are kept as sent, without trimming or defaults. The
+  server and the browser write it the same way, and the consent is bound to
+  that text: another text needs another consent.
+- The brief of a re-plan has seven fields: `title`, `origins`, `maxKm`,
+  `notes`, `targetVariant`, `targetAirline` and `cabin`. Any other key, or a
+  missing one, is refused (422). A research brief has no budget. The brief
+  does not carry a destination, a category, free text or a research policy:
+  the preview runs with the default policy. A report whose distance change
+  would alter more than that one limit, for example one created with a
+  destination, shows no next brief, so no suggestion and no re-plan.
+- A preview job is not a research job. The research list leaves it out, and
+  `select`, `review`, `evidence` and `schedule` answer 409 until the traveller
+  submits it with the `submit` action, a decision of its own. `cancel` and
+  `retry` work on it. It inherits no schedule, no approval and no tool
+  consent from the report it came from; it takes the report's attempt limit.
+- A report has at most one unfinished preview (`queued`, `running` or
+  `ready`). A repeated confirmation with the same text returns that preview.
+  Other text answers 409 with that preview's id in `previewId`; it must be
+  submitted or cancelled first. A stopped preview (`failed`, `cancelled`,
+  `budget_exhausted` or `no_covered_path`) is not started again for the same
+  text: the traveller retries it. Other text starts a new preview.
+- Each run of a preview has exactly one consent event on the report it came
+  from. A retry writes its event when the new run starts. An automatic retry
+  and a scheduled run after `submit` write none.
+- The report keeps its newest 200 events. Once the consent event is trimmed,
+  the re-plan counts as not consented. The preview still carries the blocked
+  check and the brief text it was created from, so the comparison and the
+  repeated confirmation keep working.
+- When the preview is ready, its result carries `replanComparison`: the
+  blocked check before and after, one of four outcomes (`qualifies`,
+  `still_blocked`, `needs_verification`, `not_in_new_plan`), and two counts:
+  `total` is the number of candidates stored with the preview, `eligible`
+  the number of them whose verdict is `eligible`. `after` is null exactly
+  when the outcome is `not_in_new_plan`. The report of a re-plan carries no
+  further suggestion.
+- A request that creates research cannot set `preview`, `derivedFrom`,
+  `blocked` or `briefSha256`. The server writes them.
+
 #### Route evidence level (#229)
 
 A criteria match can rest on geography alone, so the research report

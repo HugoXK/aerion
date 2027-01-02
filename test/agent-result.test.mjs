@@ -220,3 +220,56 @@ test('a malformed explanation is rejected instead of rendered partially', () => 
   nameless.candidates.push(blockedCandidate(unnamed));
   rejected(nameless, 'must name one blocker');
 });
+
+// Re-plan comparison (#230): optional, and one shape when present. The same
+// cases run on the Python side (server/test_agent_result.py).
+const comparison = (changes = {}) => ({
+  candidateCode: 'LHR', constraintId: 'distance',
+  before: { status: 'violated', reason: 'exceeds the limit' },
+  after: { status: 'satisfied', reason: 'within the limit' },
+  outcome: 'qualifies', eligible: 1, total: 12, ...changes,
+});
+const withComparison = value => Object.assign(clone(), { replanComparison: value });
+const refuses = (result, fragment) => assert.throws(() => validateAgentResult(result), error => {
+  assert.ok(error instanceof AgentResultError);
+  assert.ok(error.errors.some(message => message.includes(fragment)), error.errors.join('; '));
+  return true;
+});
+const absent = { after: null, outcome: 'not_in_new_plan', eligible: 0, total: 0 };
+
+test('a result without a replan comparison is still accepted', () => {
+  assert.equal(validateAgentResult(clone()).replanComparison, undefined);
+  assert.equal(validateAgentResult(withComparison(null)).replanComparison, null);
+  for (const [outcome, status] of [['qualifies', 'satisfied'], ['still_blocked', 'violated'], ['needs_verification', 'unknown']]) {
+    const result = withComparison(comparison({ outcome, after: { status, reason: 'the stored reason' } }));
+    assert.equal(validateAgentResult(result).replanComparison.outcome, outcome);
+  }
+  assert.equal(validateAgentResult(withComparison(comparison(absent))).replanComparison.outcome, 'not_in_new_plan');
+});
+
+test('after is null exactly when the candidate is not in the new plan', () => {
+  refuses(withComparison(comparison({ after: null })), 'replanComparison.after must be an object');
+  refuses(withComparison(comparison({ outcome: 'not_in_new_plan' })), 'after must be null exactly when');
+  refuses(withComparison(comparison({ outcome: 'maybe' })), 'replanComparison.outcome is invalid');
+  refuses(withComparison(comparison({ before: null })), 'replanComparison.before must be an object');
+  refuses(withComparison(comparison({ after: { status: 'fine', reason: 'x' } })), 'replanComparison.after.status is invalid');
+  refuses(withComparison(comparison({ after: { status: 'satisfied' } })), 'after must hold exactly status and reason');
+  refuses(withComparison(comparison({ after: { status: 'satisfied', reason: 'x', id: 'distance' } })), 'after must hold exactly status and reason');
+});
+
+test('counts are non-negative integers and eligible never exceeds total', () => {
+  assert.deepEqual(validateAgentResult(withComparison(comparison(absent))).replanComparison, comparison(absent));
+  assert.equal(validateAgentResult(withComparison(comparison({ ...absent, eligible: 12, total: 12 }))).replanComparison.eligible, 12);
+  for (const change of [{ eligible: -1 }, { eligible: 1.5 }, { total: -1 }, { total: 1.5 }, { eligible: '1' }]) {
+    refuses(withComparison(comparison({ ...absent, ...change })), 'must be a non-negative integer');
+  }
+  refuses(withComparison(comparison({ ...absent, eligible: 13, total: 12 })), 'replanComparison.eligible must not exceed total');
+});
+
+test('the comparison holds exactly seven fields', () => {
+  const { total, ...withoutTotal } = comparison(absent);
+  refuses(withComparison(comparison({ ...absent, extra: 1 })), 'replanComparison must hold exactly');
+  refuses(withComparison(withoutTotal), 'replanComparison must hold exactly');
+  refuses(withComparison(comparison({ ...absent, candidateCode: '' })), 'candidateCode must be a non-empty string');
+  refuses(withComparison('not an object'), 'replanComparison must be an object');
+});

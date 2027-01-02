@@ -164,6 +164,36 @@ export class ResearchController {
         },
       },
     },
+    // Re-plan after consent (#230). The brief holds exactly the seven fields
+    // the report carries, and the server keeps their values as received.
+    replan: {
+      fields: {
+        candidate: { type: 'string', required: true, test: (v) => /^[A-Za-z]{3,4}$/.test(v) },
+        constraint: { type: 'string', required: true, test: (v) => /^[a-z]{1,32}$/.test(v) },
+        missionRevision: { type: 'number', required: true, integer: true, min: 1 },
+        runId: { type: 'string', required: true },
+        brief: {
+          type: 'object',
+          required: true,
+          fields: {
+            title: { type: 'string', required: true, test: (v) => v.trim().length >= 1 && v.trim().length <= 160 },
+            origins: {
+              type: 'string[]',
+              required: true,
+              minItems: 1,
+              maxItems: 5,
+              test: (v) => /^[A-Za-z]{3}$/.test(v),
+            },
+            maxKm: { type: 'number', required: true, integer: true, min: 100, max: 20000 },
+            notes: { type: 'string', required: true, nullable: true, allowEmpty: true, test: (v) => v.length <= 1000 },
+            targetVariant: { type: 'string', required: true, nullable: true },
+            targetAirline: { type: 'string', required: true, nullable: true },
+            cabin: { type: 'string', required: true, nullable: true },
+          },
+        },
+      },
+    },
+    submit: { fields: {} },
   };
   #validatePayload(action, payload) {
     const spec = Object.hasOwn(ResearchController.#ACTIONS, action) ? ResearchController.#ACTIONS[action] : null;
@@ -175,18 +205,9 @@ export class ResearchController {
         if (rule.required) throw failure('invalid-payload', `Missing ${name} for ${action}.`);
         continue;
       }
-      if (rule.type === 'boolean') {
-        if (typeof value !== 'boolean') throw failure('invalid-payload', `${name} must be a boolean.`);
-      } else if (rule.type === 'number') {
-        if (typeof value !== 'number' || (rule.integer && !Number.isSafeInteger(value)))
-          throw failure('invalid-payload', `${name} must be an integer.`);
-        if (rule.min !== undefined && value < rule.min) throw failure('invalid-payload', `${name} must be >= ${rule.min}.`);
-        if (rule.max !== undefined && value > rule.max) throw failure('invalid-payload', `${name} must be <= ${rule.max}.`);
-      } else if (rule.type === 'string') {
-        if (typeof value !== 'string') throw failure('invalid-payload', `${name} must be a string.`);
-        if (rule.test && !rule.test(value)) throw failure('invalid-payload', `${name} is not valid for ${action}.`);
-      }
-      if (rule.required || value !== undefined) body[name] = value;
+      body[name] = rule.type === 'object'
+        ? ResearchController.#validateFields(rule.fields, ResearchController.#checkValue(rule, value, name, action), action, name)
+        : ResearchController.#checkValue(rule, value, name, action);
     }
     for (const key of Object.keys(payload || {})) {
       // Object.hasOwn, not `in`: a payload key named after an Object.prototype
@@ -194,6 +215,63 @@ export class ResearchController {
       // as unknown like any other, not slip through the spec's prototype chain.
       if (!Object.hasOwn(spec.fields, key) && key !== 'action')
         throw failure('invalid-payload', `Unknown field ${key} for ${action}.`);
+    }
+    return body;
+  }
+  // Checks one value against its rule and returns it unchanged.
+  static #checkValue(rule, value, label, action) {
+    if (rule.type === 'boolean') {
+      if (typeof value !== 'boolean') throw failure('invalid-payload', `${label} must be a boolean.`);
+    } else if (rule.type === 'number') {
+      if (typeof value !== 'number' || (rule.integer && !Number.isSafeInteger(value)))
+        throw failure('invalid-payload', `${label} must be an integer.`);
+      if (rule.min !== undefined && value < rule.min) throw failure('invalid-payload', `${label} must be >= ${rule.min}.`);
+      if (rule.max !== undefined && value > rule.max) throw failure('invalid-payload', `${label} must be <= ${rule.max}.`);
+    } else if (rule.type === 'string') {
+      if (typeof value !== 'string') throw failure('invalid-payload', `${label} must be a string.`);
+      if (rule.test && !rule.test(value)) throw failure('invalid-payload', `${label} is not valid for ${action}.`);
+    } else if (rule.type === 'string[]') {
+      if (!Array.isArray(value)) throw failure('invalid-payload', `${label} must be an array.`);
+      if (rule.minItems !== undefined && value.length < rule.minItems)
+        throw failure('invalid-payload', `${label} must hold at least ${rule.minItems} item(s).`);
+      if (rule.maxItems !== undefined && value.length > rule.maxItems)
+        throw failure('invalid-payload', `${label} must hold at most ${rule.maxItems} item(s).`);
+      value.forEach((item, index) => {
+        if (typeof item !== 'string' || (rule.test && !rule.test(item)))
+          throw failure('invalid-payload', `${label}[${index}] is not valid for ${action}.`);
+      });
+    } else if (rule.type === 'object') {
+      if (typeof value !== 'object' || value === null || Array.isArray(value))
+        throw failure('invalid-payload', `${label} must be an object.`);
+    }
+    return value;
+  }
+  // Validates a fixed-shape nested object against the table of its `object`
+  // rule, such as the brief of a re-plan (#230). A nullable field is sent as
+  // null, the value the server keeps, and a field that allows an empty text
+  // keeps it as sent. An unknown key is refused here as it is at the top level.
+  static #validateFields(fields, payload, action, where) {
+    const body = {};
+    for (const [name, rule] of Object.entries(fields)) {
+      const value = payload[name];
+      const label = `${where}.${name}`;
+      if (value === undefined || value === null || value === '') {
+        if (value === null && rule.nullable) {
+          body[name] = null;
+          continue;
+        }
+        // Only a rule that says so keeps an empty text as sent (brief.notes, #230).
+        if (value === '' && rule.allowEmpty) {
+          body[name] = '';
+          continue;
+        }
+        if (rule.required) throw failure('invalid-payload', `Missing ${label} for ${action}.`);
+        continue;
+      }
+      body[name] = ResearchController.#checkValue(rule, value, label, action);
+    }
+    for (const key of Object.keys(payload)) {
+      if (!Object.hasOwn(fields, key)) throw failure('invalid-payload', `Unknown field ${where}.${key} for ${action}.`);
     }
     return body;
   }

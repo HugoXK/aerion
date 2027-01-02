@@ -558,3 +558,61 @@ test('native wishes use production validation, stale-write guards and the same a
   assert.equal(writes, 2);
   assert.match(JSON.stringify(state.audit), /wish\.add.*wish\.delete/);
 });
+
+test('replan and submit are allow-listed, and the brief of a re-plan is a fixed shape (#230)', async () => {
+  const calls = [];
+  const c = new ResearchController(
+    async (path, body) => {
+      calls.push([path, body]);
+      return { id: 'job-1' };
+    },
+    () => true,
+  );
+  const brief = {
+    title: 'KIX within reach',
+    origins: ['PVG'],
+    maxKm: 6120,
+    notes: '',
+    targetVariant: null,
+    targetAirline: null,
+    cabin: null,
+  };
+  const replan = { candidate: 'KIX', constraint: 'distance', missionRevision: 1, runId: 'run-1', brief };
+  await c.action('job-1', 'submit');
+  await c.action('job-1', 'replan', replan);
+  assert.deepEqual(calls, [
+    ['research/job-1', { action: 'submit' }],
+    ['research/job-1', { action: 'replan', ...replan }],
+  ]);
+  // Notes are the one brief field that may be empty or null: a report written
+  // without notes carries ''. Both are sent exactly as given, not trimmed.
+  for (const notes of [null, '  Aisle seat  ']) {
+    await c.action('job-1', 'replan', { ...replan, brief: { ...brief, notes } });
+    const sent = calls[calls.length - 1][1].brief;
+    assert.equal(sent.notes, notes);
+    assert.deepEqual(Object.keys(sent), Object.keys(brief));
+  }
+  for (const [payload, fragment] of [
+    [{ ...replan, preview: true }, /Unknown field preview for replan/],
+    [{ ...replan, brief: { ...brief, budget: 1000 } }, /Unknown field brief\.budget for replan/],
+    [{ ...replan, brief: { ...brief, notes: { nested: true } } }, /brief\.notes must be a string\./],
+    [{ ...replan, brief: { title: 'x' } }, /Missing brief\.origins for replan/],
+    [{ ...replan, brief: { ...brief, maxKm: undefined } }, /Missing brief\.maxKm for replan/],
+    [{ ...replan, brief: { ...brief, title: '' } }, /Missing brief\.title for replan/],
+    [{ ...replan, brief: { ...brief, notes: 'x'.repeat(1001) } }, /brief\.notes is not valid for replan/],
+    [{ candidate: 'KIX', constraint: 'distance', missionRevision: 1, runId: 'run-1' }, /Missing brief for replan/],
+    [{ ...replan, brief: { ...brief, origins: ['PVG', 'ZZ'] } }, /brief\.origins\[1\] is not valid for replan/],
+    [{ ...replan, brief: { ...brief, origins: ['PVG', 'HGH', 'HKG', 'KIX', 'LHR', 'CDG'] } }, /at most 5/],
+    [{ ...replan, brief: { ...brief, maxKm: 6120.5 } }, /brief\.maxKm must be an integer/],
+    [{ ...replan, brief: { ...brief, title: '   ' } }, /brief\.title is not valid for replan/],
+    [{ ...replan, brief: 'Explore' }, /brief must be an object/],
+    [{ ...replan, brief: null }, /Missing brief for replan/],
+  ]) {
+    await assert.rejects(c.action('job-1', 'replan', payload), (error) => error.code === 'invalid-payload' && fragment.test(error.message));
+  }
+  await assert.rejects(c.action('job-1', 'submit', { brief }), (error) => error.code === 'invalid-payload' && /Unknown field brief for submit/.test(error.message));
+  assert.equal(calls.length, 4);
+  const viewer = new ResearchController(async () => ({}), () => false);
+  await assert.rejects(viewer.action('job-1', 'replan', replan), (error) => error.code === 'read-only');
+  await assert.rejects(viewer.action('job-1', 'submit'), (error) => error.code === 'read-only');
+});

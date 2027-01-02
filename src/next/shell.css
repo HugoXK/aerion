@@ -1090,3 +1090,9 @@ a.row-link { display: inline-block; border: 1px solid var(--line); border-radius
 .journey-review .action-row { flex-wrap: wrap; padding-block: 8px; }
 .journey-review strong { flex: 1 0 min(100%, 260px); }
 .journey-review button { min-height: 44px; }
+
+.trip-timeline details { border-top: 1px solid var(--line); padding-block: 10px; }
+.trip-timeline summary { padding-block: 10px; cursor: pointer; overflow-wrap: anywhere; }
+.trip-timeline summary small { display: block; color: var(--muted); margin-top: 6px; }
+.trip-timeline .action-row { flex-wrap: wrap; justify-content: space-between; }
+.trip-timeline select { flex: 1 1 160px; }

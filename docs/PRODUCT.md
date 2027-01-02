@@ -974,6 +974,17 @@ Today and earlier dates stay unconfirmed. An explicit editor choice,
 a resumed draft or an existing record keeps its status. A plan can appear
 on Today without counting as a passenger experience.
 
+## Trip timeline
+
+Open Trip timeline in Flights to browse your whole archive by departure
+day, review a leg or select flights from one trip for calendar export.
+The suggested groups connect adjacent flights at the same airport with
+up to seven days between them by default. Change the gap in the view.
+A return to the starting airport ends a group. Times without sufficient
+zone information cannot establish a same-day connection. These suggestions
+do not establish ticketing, transfer feasibility or travel confirmation.
+Changing the view never writes to your archive.
+
 ## Trips to review
 
 Open **Trips to review** in Flights to add an older unconfirmed booking

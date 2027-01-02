@@ -13,6 +13,7 @@ import {
   flightNotFound,
   flightFieldValue,
   mountFlightDetail,
+  routeShortcuts,
 } from '../src/next/flight-editor.mjs';
 
 // #205 slice 1: the read-only flight detail of #/flights/<legId>. The view is
@@ -210,4 +211,23 @@ test('mounting picks the detail or the not-found state and clears the busy mark'
     assert.equal(host.children.length, 1);
     assert.equal(text(byTag(host, 'H2')[0]), 'Flight not found');
   });
+});
+
+test('route shortcuts group both directions, put the latest first and return only airports', () => {
+  const day = '2026-03-01';
+  const leg = { date:'2026-01-01', from:'PVG', to:'HKG', seat:'8B', flightNumber:'CX1', status:'flown' };
+  const rows = [
+    leg, {...leg, from:'HKG', to:'PVG', date:'2026-02-02'},
+    {...leg, from:'JFK', to:'BOS', date:'2026-02-04'},
+    {...leg, from:'PEK', date:day},
+    {...leg, from:'CAN', date:'2027-01-01'},
+    {...leg, from:'HGH', status:'cancelled'},
+    {...leg, from:'LAX', experience:'disputed'},
+    {...leg, from:'HKG'}, {...leg, from:'bad code'},
+  ];
+  assert.deepEqual(routeShortcuts(rows, day), [
+    {from:'PEK', to:'HKG'}, {from:'HKG', to:'PVG'}, {from:'JFK', to:'BOS'},
+  ]);
+  assert.deepEqual(routeShortcuts([], day), []);
+  assert.equal(routeShortcuts(['PVG','HGH','CAN','JFK','LAX','SZX'].map(from => ({...leg, from})), day).length, 5);
 });

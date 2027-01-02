@@ -223,6 +223,28 @@ export function mountFlightDetail({ host, leg, legId, fileCount, say }) {
   return host;
 }
 
+// Group both directions so a frequent round trip occupies one row.
+// Only airport codes leave this function. Do not copy traveller facts.
+export function routeShortcuts(flights, day) {
+  const pairs = new Map();
+  for (const { from, to, date, status, experience } of flights) {
+    if (status === 'cancelled' || experience === 'disputed' || !date || date > day ||
+        from === to || !/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) continue;
+    const key = from < to ? from + to : to + from;
+    const pair = pairs.get(key);
+    if (!pair) pairs.set(key, { from, to, date, count: 1 });
+    else {
+      pair.count++;
+      if (date > pair.date) Object.assign(pair, { from, to, date });
+    }
+  }
+  const rows = [...pairs.values()].sort((a,b) => b.date.localeCompare(a.date) || b.count - a.count);
+  if (!rows.length) return [];
+  const [last, ...others] = rows;
+  others.sort((a,b) => b.count - a.count);
+  return [last, ...others.slice(0, 4)].map(({from, to}) => ({from, to}));
+}
+
 export function openFlightEditor({
   leg, suggestion, saved, draft, locale, owner, mode, signal, epoch, isCurrent, writable,
   airports, airportNames, loadRegistries, nodeRequest, view, el, append, button, t, status,
@@ -312,6 +334,35 @@ export function openFlightEditor({
   };
   field(route, 'from', '出发机场 IATA', 'From (IATA)');
   field(route, 'to', '到达机场 IATA', 'To (IATA)');
+  if (compact && editable) {
+    const routes = routeShortcuts(owner.state.flights, localDayOf());
+    if (routes.length) {
+      const shortcuts = append(el('details', undefined, 'route-shortcuts'),
+        el('summary', say('常用航线与返程', 'Frequent routes and returns')));
+      const from = controls.get('from'), to = controls.get('to');
+      const occupied = () => Boolean(from.value || to.value || number.value);
+      const update = () => { shortcuts.hidden = occupied(); };
+      form.addEventListener('input', update);
+      const choose = (origin, destination = '') => {
+        if (!isCurrent() || occupied()) return;
+        from.value = origin;
+        to.value = destination;
+        shortcuts.open = false;
+        update();
+        dialog.dispatchEvent(new Event('route-selected'));
+        (destination ? number : to).focus();
+      };
+      const last = routes[0].to;
+      shortcuts.append(button(say('从 ' + last + ' 继续出发', 'Continue from ' + last), () => choose(last)));
+      for (const pair of routes) {
+        const line = append(el('div', undefined, 'action-row'),
+          button(pair.from + ' → ' + pair.to, () => choose(pair.from, pair.to)),
+          button(say('返程 ', 'Return ') + pair.to + ' → ' + pair.from, () => choose(pair.to, pair.from)));
+        shortcuts.append(line);
+      }
+      route.append(shortcuts);
+    }
+  }
   form.append(extras);
   const carrier = group('航司', 'Airlines');
   field(carrier, 'marketingCarrier', '销售航司代码', 'Marketing carrier code');

@@ -921,6 +921,13 @@ cannot be confirmed, reload and check the selected flight before retrying.
 
 ## Flight drafts
 
+Open **Frequent routes and returns** in a new entry before filling the
+flight number or airports. Choose a direction or continue from the last
+arrival airport. Only airport codes are filled. The picker shows up to
+five airport pairs from this archive, with the latest first, excluding
+future dates, cancelled flights and disputed entries. Offline drafts can
+use the same shortcuts.
+
 A blank flight starts on the device’s local date. Pick Yesterday, Today or
 Tomorrow, or enter the departure date directly. Future dates default to
 Scheduled until you choose a status. Open **More details** to review or

@@ -1236,6 +1236,12 @@ function flights(s) {
         input,
         link(t('录入'), '#/capture'),
         check,
+        ...(s.flights.length ? [button(say('旅行时间线','Trip timeline'), async () => {
+          const signal = pageScope.signal;
+          const { openTimeline } = await import('./trip-timeline.mjs');
+          if (!signal.aborted && archive.state === s) openTimeline({flights:s.flights, say, el, button,
+            edit:writable() && !archive.preview ? leg => flightEditor(leg) : null, downloadText, signal});
+        })] : []),
         button(say('导出航班日历', 'Export flight calendar'), async () => {
           const signal = pageScope.signal;
           const { openCalendar } = await import('./flight-calendar.mjs');

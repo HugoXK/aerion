@@ -1005,6 +1005,13 @@ function recognitionTools() {
     request: nodeRequest,
     redact: text => redactText(text).text,
     open: (fields, saved) => flightEditor(null, fields, saved),
+    async batch(recognized) {
+      const owner = archive, signal = pageScope.signal, epoch = owner.epoch;
+      const { openInbox } = await import('./travel-inbox.mjs');
+      if (!signal.aborted && owner === archive && epoch === owner.epoch && recognized.current() &&
+          !document.querySelector('dialog.travel-inbox[open]'))
+        openInbox({archive, airports, signal, status, recognized, say:(zh,en) => locale === 'en' ? en : zh});
+    },
   };
 }
 

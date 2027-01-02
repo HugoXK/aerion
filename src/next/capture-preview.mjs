@@ -408,6 +408,26 @@ export function mountReview({ recognition, archive, draft, isCurrent, writable, 
       if (!tools.hidden && draft.legs?.length) {
         if (draft.skipped) suggestions.append(node('p', say(
           '部分航段无法核实，请对照原文补录。', 'Some flights could not be verified. Check the source for missing flights.')));
+        if (draft.legs.length > 1 && recognition.batch) {
+          const legs = draft.legs;
+          const current = () => can() && !blocked() && !archive.preview && draft.legs === legs && !draft.parsing;
+          suggestions.append(action(say('一起核对这些航段', 'Review flights together'), async () => {
+            if (!current()) return;
+            try {
+              await recognition.batch({ legs, omitted:draft.omitted, current, saved(selected) {
+                if (!live() || draft.legs !== legs) return;
+                draft.legs = legs.filter(leg => !selected.includes(leg));
+                draw();
+                onUpdate('saved-leg');
+              } });
+            } catch {
+              if (current()) {
+                draft.error = say('无法打开批量复核，请逐段核对。', 'Batch review unavailable. Review individual flights.');
+                draw();
+              }
+            }
+          }));
+        }
         for (const leg of draft.legs) {
           const cabins = { F: say('头等舱', 'First class'), J: say('公务舱', 'Business class'),
             W: say('超级经济舱', 'Premium economy'), Y: say('经济舱', 'Economy') };

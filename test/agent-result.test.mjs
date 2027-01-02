@@ -220,3 +220,36 @@ test('a malformed explanation is rejected instead of rendered partially', () => 
   nameless.candidates.push(blockedCandidate(unnamed));
   rejected(nameless, 'must name one blocker');
 });
+
+test('explanation: null and a conflict without both values are rejected, as on the Python side', () => {
+  // The same shapes run in server/test_agent_result.py. A shape that one
+  // validator accepts and the other rejects is a defect in the contract.
+  const rejectedShape = (result, fragment) => assert.throws(() => validateAgentResult(result), error => {
+    assert.ok(error instanceof AgentResultError);
+    assert.ok(error.errors.some(message => message.includes(fragment)), error.errors.join('; '));
+    return true;
+  });
+  const conflicted = values => {
+    const explanation = proposal('LHR');
+    explanation.blocker.adjustment = null;
+    explanation.proposedBrief = null;
+    explanation.changed = null;
+    explanation.conflict = {field: 'maxKm', ...values};
+    const result = clone();
+    result.candidates.push(blockedCandidate(explanation));
+    return result;
+  };
+  // Shape 1: present but null is not absent.
+  const nulled = clone();
+  nulled.candidates[1].explanation = null;
+  rejectedShape(nulled, '.explanation must be an object');
+  // Shape 2: a conflict states neither, one or the other of its two values.
+  rejectedShape(conflicted({}), '.conflict.briefValue must be a number or null');
+  rejectedShape(conflicted({briefValue: 4000}), '.conflict.missionValue must be a number or null');
+  rejectedShape(conflicted({missionValue: 5000}), '.conflict.briefValue must be a number or null');
+  // Shape 3: both values are stated as null. Shape 4: both as numbers.
+  for (const values of [{briefValue: null, missionValue: null}, {briefValue: 4000, missionValue: 5000}]) {
+    const result = conflicted(values);
+    assert.deepEqual(validateAgentResult(result), result);
+  }
+});

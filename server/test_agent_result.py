@@ -143,6 +143,59 @@ class AgentResultContractTests(unittest.TestCase):
                          ["select", "research", "edit"])
         self.assertEqual(len(result["unresolvedQuestions"]), 2)
 
+    def test_explanation_shapes_match_the_browser_validator(self):
+        # The same shapes run in test/agent-result.test.mjs. A shape that one
+        # validator accepts and the other rejects is a defect in the contract.
+        def proposal():
+            return {
+                "candidateCode": "LHR", "verdict": "ineligible",
+                "blocker": {"constraintId": "distance", "kind": "distance", "op": "lte", "hard": True,
+                            "provenance": "explicit", "status": "violated",
+                            "reason": "great-circle distance is 6119.4 km", "value": 5000,
+                            "adjustment": {"field": "maxKm", "unit": "km", "from": 5000, "to": 6120,
+                                           "boundary": "inclusive"}},
+                "verification": None, "remainingBlockers": [], "remainingCount": 0,
+                "proposedBrief": {"title": "Find a 787-10 route from New York", "origins": ["JFK"],
+                                  "maxKm": 6120},
+                "changed": {"field": "maxKm", "constraintId": "distance"}, "conflict": None,
+            }
+
+        def result_with(explanation):
+            result = copy.deepcopy(GOLDEN)
+            candidate = copy.deepcopy(result["candidates"][1])
+            candidate.update(code="LHR", selectable=False, explanation=explanation)
+            candidate["verdict"] = {"verdict": "ineligible",
+                                    "reasons": ["distance is violated: great-circle distance is 6119.4 km"]}
+            result["candidates"].append(candidate)
+            return result
+
+        def conflicted(**values):
+            explanation = proposal()
+            explanation["blocker"]["adjustment"] = None
+            explanation["proposedBrief"] = None
+            explanation["changed"] = None
+            explanation["conflict"] = {"field": "maxKm"}
+            explanation["conflict"].update(values)
+            return result_with(explanation)
+
+        def rejected(result, fragment):
+            with self.assertRaises(AgentResultError) as caught:
+                validate_agent_result(result)
+            self.assertTrue(any(fragment in error for error in caught.exception.errors),
+                            caught.exception.errors)
+
+        # Shape 1: present but null is not absent.
+        rejected(result_with(None), ".explanation must be an object")
+        # Shape 2: a conflict states neither, one or the other of its two values.
+        rejected(conflicted(), ".conflict.briefValue must be a number or null")
+        rejected(conflicted(), ".conflict.missionValue must be a number or null")
+        rejected(conflicted(briefValue=4000), ".conflict.missionValue must be a number or null")
+        rejected(conflicted(missionValue=5000), ".conflict.briefValue must be a number or null")
+        # Shape 3: both values are stated as null. Shape 4: both as numbers.
+        for values in ({"briefValue": None, "missionValue": None}, {"briefValue": 4000, "missionValue": 5000}):
+            result = conflicted(**values)
+            self.assertIs(validate_agent_result(result), result)
+
 
 if __name__ == "__main__":
     unittest.main()

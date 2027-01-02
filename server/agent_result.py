@@ -52,7 +52,8 @@ def _validate_explanation(errors, explanation, candidate, where):
     """Check the optional blocker explanation of one candidate (#230).
 
     A proposal is three fields together: blocker.adjustment, proposedBrief
-    and changed. They are all present or all absent.
+    and changed. They are all present or all absent. A conflict states both
+    of its values, each a number or null.
     """
     at = where + ".explanation"
     if not _is_object(explanation):
@@ -159,8 +160,11 @@ def _validate_explanation(errors, explanation, candidate, where):
             errors.append(label + " must be an object or null")
         else:
             strings(conflict, ("field",), label)
+            # Both values are stated, each as a number or null. An absent key is
+            # not a stated value; the browser validator (src/agent-result.mjs)
+            # rejects it the same way.
             for field in ("briefValue", "missionValue"):
-                if conflict.get(field) is not None and not _finite(conflict.get(field)):
+                if field not in conflict or (conflict[field] is not None and not _finite(conflict[field])):
                     errors.append("%s.%s must be a number or null" % (label, field))
     proposed = proposed_brief is not None or changed is not None or adjustment is not None
     if proposed and (proposed_brief is None or changed is None or adjustment is None or conflict is not None):
@@ -230,9 +234,10 @@ def validate_agent_result(value):
         if not _is_object(badge) or not isinstance(badge.get("status"), str) \
                 or not isinstance(badge.get("label"), str):
             errors.append(where + ".evidenceBadge must carry status and label strings")
-        explanation = candidate.get("explanation")
-        if explanation is not None:
-            _validate_explanation(errors, explanation, candidate, where)
+        # The explanation is present or absent, never null: the browser
+        # validator (src/agent-result.mjs) skips only an undefined value.
+        if "explanation" in candidate:
+            _validate_explanation(errors, candidate["explanation"], candidate, where)
         availability = candidate.get("availability")
         if availability is not None:
             at = where + ".availability"

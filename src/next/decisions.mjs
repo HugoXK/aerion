@@ -401,6 +401,63 @@ function renderComparison(root, candidates) {
   update();
 }
 
+// Blocker explanation (#230), read-only. Everything shown is stated by the
+// node in the explanation of one candidate: the constraint that keeps the
+// option out, the one change it proposes, the stored reason, and the other
+// required constraints that are not met, in the order the node lists them.
+// That order is not a priority and is never presented as one. Nothing is
+// recomputed, reordered or converted here, and the control has no handler:
+// opening and closing it is a request to no one (D3).
+const withUnit = (value, unit) => {
+  if (value == null || (Array.isArray(value) && !value.length)) return label('unknown');
+  return (Array.isArray(value) ? value.map(printable).join(', ') : printable(value)) + (unit ? ' ' + unit : '');
+};
+// MissionSpec v1 has no miles-valued constraint and no miles-valued maxKm, so
+// the distance constraint and the maxKm field are stated in km. The unit is
+// named and never converted.
+const UNIT_BY_NAME = { distance: 'km', maxKm: 'km' };
+function renderBlockerExplanation(e, c) {
+  if (!e || typeof e !== 'object') return null;
+  const { blocker, verification, conflict } = e;
+  if (!blocker && !verification && !conflict) return null;
+  // A proposal is three fields together; the node's validator guarantees it.
+  const adjustment = blocker?.adjustment && e.proposedBrief && e.changed ? blocker.adjustment : null;
+  const control = disclosure(say('该候选为什么不可选定', 'Why this option cannot be selected'));
+  control.className = 'decision-option-explanation';
+  if (blocker) {
+    const unit = adjustment?.unit || UNIT_BY_NAME[blocker.kind];
+    control.append(node('p', label(blocker.kind) + say('：', ': ') + withUnit(blocker.value, unit)));
+    if (adjustment) {
+      control.append(node('p', say('建议的改动：', 'Proposed change: ')
+        + printable(adjustment.from) + ' ' + adjustment.unit + ' → ' + printable(adjustment.to) + ' ' + adjustment.unit));
+    }
+    control.append(node('p', say('依据：', 'Basis: ') + explanation(blocker, c)));
+  }
+  if (verification) {
+    control.append(node('p', say(label(verification.kind) + '仍缺证明：', 'Missing proof for ' + label(verification.kind) + ': ')
+      + explanation(verification, c)));
+  }
+  if (conflict) {
+    const unit = UNIT_BY_NAME[conflict.field];
+    control.append(node('p', say('研究条件与保存的任务不一致，因此不建议改动。条件：', 'The brief and the stored mission disagree, so no change is proposed. Brief: ')
+      + withUnit(conflict.briefValue, unit)
+      + say('；保存的任务：', '; stored mission: ') + withUnit(conflict.missionValue, unit)));
+  }
+  const remaining = Array.isArray(e.remainingBlockers) ? e.remainingBlockers : [];
+  const count = Number.isInteger(e.remainingCount) ? e.remainingCount : remaining.length;
+  if (!remaining.length) {
+    control.append(node('p', say('没有其他未满足的必要条件。', 'No other required constraint is unmet.')));
+  } else {
+    control.append(node('p', count === 1 ? say('另有 1 项必要条件未满足：', 'One more required constraint is not met:')
+      : say('另有 ' + count + ' 项必要条件未满足：', count + ' more required constraints are not met:')));
+    // As received: an unordered list, no rank, no sorting.
+    const list = node('ul', undefined, 'decision-option-remaining');
+    for (const item of remaining) list.append(node('li', label(item.kind) + ' · ' + label(item.status)));
+    control.append(list);
+  }
+  return control;
+}
+
 export function renderDecision(job, { inspectedFactId = '', onInspect = null, onCandidateAction = null, canWrite = false } = {}) {
   const root = node('section', undefined, 'decision');
   const model = decisionModel(job.result);
@@ -512,6 +569,13 @@ export function renderDecision(job, { inspectedFactId = '', onInspect = null, on
                 ? say('存在未知硬约束，补齐证据后才能选定。', 'a required constraint is unknown; supply the evidence first.')
                 : say('硬约束不满足。', 'a required constraint is not met.')), 'decision-option-blocked'));
           }
+        }
+        // The node's explanation is shown to every reader of the report,
+        // a viewer included (issue #230). It is read-only, so it does not
+        // depend on the action callback.
+        if (c.selectable !== true) {
+          const control = renderBlockerExplanation(c.explanation, c);
+          if (control) card.append(control);
         }
         (level === EXPLORATION_ONLY_LEVEL ? section : root).append(card);
       }

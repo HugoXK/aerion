@@ -125,7 +125,17 @@ try {
   const choices = inbox.getByRole('checkbox');
   await choices.first().check();
   assert.ok(await choices.nth(1).isDisabled());
-  await inbox.locator('[name=seat]').first().fill('12A');
+  await inbox.locator('[name=seat]').nth(1).fill('12A');
+  const combine = inbox.getByRole('button', { name:'从其他票据补齐' });
+  await combine.waitFor();
+  await inbox.locator('[name=seat]').first().fill('14A');
+  await inbox.getByText(/多份票据不一致/).waitFor();
+  assert.equal(await combine.count(), 0);
+  await inbox.locator('[name=seat]').first().fill('');
+  await combine.click();
+  assert.equal(await choices.first().isChecked(), false);
+  assert.equal(await inbox.locator('[name=seat]').first().inputValue(), '12A');
+  await choices.first().check();
   assert.ok(await inbox.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   page.once('dialog', d => d.accept());
   await inbox.getByRole('button', { name: /保存所选航段/ }).click();

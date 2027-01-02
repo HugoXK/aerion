@@ -9,7 +9,7 @@ const route = leg => [leg.date, leg.from, leg.to].join('|');
 
 // A ticket is evidence of a booking only. Never take identity, provenance,
 // operating carrier or passenger confirmation from an extracted row.
-export function inspect(rows, existing, airports) {
+export function inspect(rows, existing, airports, validated = null) {
   const byRoute = new Map();
   for (const leg of existing) {
     const id = route(leg);
@@ -17,7 +17,7 @@ export function inspect(rows, existing, airports) {
     byRoute.get(id).push(leg);
   }
   const selected = new Map();
-  return rows.map(({ values, checked, review }) => {
+  return rows.map(({ values, checked, review }, index) => {
     const input = { status: 'unknown' };
     for (const name of fields) {
       const value = values[name];
@@ -35,6 +35,7 @@ export function inspect(rows, existing, airports) {
     let leg;
     try { leg = flight(input, airports); } catch { return { kind: 'invalid' }; }
     if (fields.some(name => input[name] && leg[name] !== input[name])) return { kind: 'invalid' };
+    if (validated) validated[index] = leg;
     const key = route(leg);
     const number = numberIdentity(leg.flightNumber);
     const possible = other => !other.flightNumber || !number || numberIdentity(other.flightNumber) === number;
@@ -70,6 +71,41 @@ export function inspect(rows, existing, airports) {
     if (checked) selected.set(key, [...batch, leg]);
     return decision;
   });
+}
+
+// Compare ticket values before archive enrichment, including the unchecked
+// copies. An archive value is never presented as evidence from another ticket.
+export function planTickets(rows, existing, airports) {
+  const validated = [];
+  const decisions = inspect(rows, existing, airports, validated);
+  const groups = new Map();
+  validated.forEach((leg, i) => {
+    if (!leg.flightNumber || decisions[i].kind === 'ambiguous') return;
+    const key = route(leg) + '|' + numberIdentity(leg.flightNumber);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  });
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const selected = group.filter(i => rows[i].checked);
+    if (selected.length > 1) continue;
+    const target = selected[0] ?? group[0];
+    const patch = {}, conflicts = [];
+    for (const key of extras) {
+      const values = new Set(group.map(i => validated[i][key]).filter(Boolean));
+      if (values.size > 1) conflicts.push(key);
+      else if (values.size && !validated[target][key]) patch[key] = [...values][0];
+    }
+    // Different seats or departure times might belong to different people
+    // or schedules. Do not mix even the seemingly compatible fields.
+    if (conflicts.length) decisions[target].disagreements = conflicts;
+    else if (Object.keys(patch).length) {
+      const values = { ...rows[target].values, ...patch };
+      const [merged] = inspect([{ values }], [], airports);
+      if (merged.leg) decisions[target].completion = patch;
+    }
+  }
+  return decisions;
 }
 
 export function applyBatch(state, rows, airports) {

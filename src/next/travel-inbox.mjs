@@ -1,5 +1,5 @@
 import { CABIN_LABELS } from './flight-editor.mjs';
-import { fields, inspect } from './inbox-plan.mjs';
+import { fields, planTickets } from './inbox-plan.mjs';
 import { checkedImageType, safeFileName } from './selection.mjs';
 import { redactText } from '../ingest.mjs';
 
@@ -64,10 +64,32 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
   };
   function update() {
     const all = rows();
-    const decisions = inspect(all, archive.state.flights, airports);
+    const decisions = planTickets(all, archive.state.flights, airports);
     let invalid = false, count = 0;
     all.forEach((row, i) => {
       const plan = decisions[i];
+      row.combine.replaceChildren();
+      if (plan.disagreements) {
+        row.combine.append(make('p', say('多份票据不一致，请核对 · ', 'Tickets disagree. Check · ') +
+          plan.disagreements.map(key => label[key]).join(' · ')));
+      } else if (plan.completion && !running && !saving) {
+        const patch = plan.completion;
+        const preview = Object.entries(patch).map(([key, value]) => label[key] + ' ' + display(key, value)).join(' · ');
+        const fill = action(say('从其他票据补齐', 'Fill from matching tickets'), () => {
+          if (!live() || running || saving || !fill.isConnected) return;
+          for (const [key, value] of Object.entries(patch)) {
+            row.values[key] = value;
+            row.inputs.get(key).value = value;
+          }
+          row.checked = row.box.checked = false;
+          row.review = row.pair = undefined;
+          row.compare.replaceChildren();
+          update();
+          row.inputs.get(Object.keys(patch)[0]).focus();
+          message.textContent = say('已补齐空白项，请核对后勾选。', 'Missing details filled. Review and select the flight.');
+        });
+        row.combine.append(make('p', preview), fill);
+      }
       if (row.pair !== plan.pair) {
         row.pair = plan.pair;
         row.compare.replaceChildren();
@@ -113,7 +135,7 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     choose.append(box, say('选入档案', 'Include in archive'));
     legend.append(choose);
     block.append(legend);
-    const row = { values: { ...values }, checked: false, box, note, compare: make('div') };
+    const row = { values: { ...values }, checked: false, box, note, inputs: new Map(), combine: make('div'), compare: make('div') };
     entry.rows.push(row);
     box.onchange = () => { row.checked = box.checked; update(); };
     for (const key of fields) {
@@ -122,6 +144,7 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
         input.append(new Option(say('待确认', 'Unknown'), ''));
         for (const [code, names] of Object.entries(CABIN_LABELS)) input.append(new Option(say(...names), code));
       } else input.type = /date/i.test(key) ? 'date' : /Time$/.test(key) ? 'time' : 'text';
+      row.inputs.set(key, input);
       input.name = key;
       input.value = values[key] || '';
       input.autocomplete = 'off';
@@ -132,7 +155,7 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     if (omitted.length) block.append(make('small', say('识别时未核实 · ', 'Unverified at extraction · ') +
       omitted.map(k => label[k]).join(' · ')));
     note.setAttribute('aria-live', 'polite');
-    block.append(note, row.compare);
+    block.append(note, row.combine, row.compare);
     entry.section.append(block);
     update();
   }
